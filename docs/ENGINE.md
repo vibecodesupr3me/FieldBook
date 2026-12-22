@@ -1,0 +1,105 @@
+# The watercolor engine
+
+A separate piece in `src/engine/`. It knows about paper, water, paint and brushes. It knows nothing about screens, buttons, saving or the camera.
+
+If the owner has other engine notes, they go in this folder. Read them, point out anything that conflicts with this file, and ask before choosing.
+
+## What it must do
+
+These seven behaviors are the test. Each needs a named demo on the `/lab` page.
+
+1. **Flat wash.** A wide wet stroke dries to a mostly even tone.
+2. **Dark edges.** Paint gathers at the edge of a wet area as it dries, leaving a darker rim.
+3. **Wet into wet.** A stroke placed in a wet area spreads and softens. On dry paper the same stroke stays crisp.
+4. **Bloom.** Clean water dropped into a damp wash pushes paint outward in a rough ring.
+5. **Granulation.** Paint settles into the dips of the paper, more on Rough than on Smooth, and more for some paints than others.
+6. **Glazing.** A second wash over a dry one darkens and shifts it, and the first wash stays put.
+7. **Dry brush.** A fast or nearly dry stroke catches only the high points of the paper.
+
+## Suggested approach
+
+A starting point, not an order. If something better fits the phone, explain why and use it.
+
+- Run the simulation on the graphics chip with WebGL2, on a grid coarser than the screen. Draw the final picture at full resolution with paper texture on top.
+- Keep three layers, as in the well-known 1997 paper "Computer-Generated Watercolor" by Curtis and others: water moving over the paper, paint settling on and lifting off it, and water soaking through it.
+- **Mix colors like paint, not light.** Give each paint its own absorption and scattering values (Kubelka-Munk), in a data file. Yellow and Cerulean must make green. Violet and Yellow must make a muted neutral, not grey light.
+- **Track wet paint per pigment.** Nine paints is the most a page can have active, which fits in three four-channel textures. When an area dries, combine it into one finished color layer. Glazes can then stack without limit.
+- If a paint is taken out of the tray while some is still wet, keep its channel until that paint dries.
+- Simulate only the parts of the page that are wet. When everything is dry, stop completely to save battery.
+- Use a fixed time step, so the same strokes give the same result.
+- Check for the texture formats it needs, and show a plain message if the device lacks them.
+
+## Contract
+
+The interface uses only this. Change it when there is a good reason, and update this file when you do.
+
+```ts
+type PaperKind = 'smooth' | 'cold' | 'rough';
+type Tool = 'brush' | 'water' | 'lift' | 'spatter';
+
+interface PenSample {
+  x: number;        // page units, not screen pixels
+  y: number;
+  tilt: number;     // 0 upright, 1 lying flat
+  azimuth: number;  // radians
+  speed: number;    // page units per second
+  time: number;     // milliseconds since the stroke began
+}
+
+interface BrushState {
+  tool: Tool;
+  size: number;
+  mix: { paintId: string; amount: number }[]; // what the brush was loaded with
+  water: number;    // 0 to 1
+  load: number;     // 0 to 1, runs down during a stroke
+}
+
+interface WetSummary {
+  anyWet: boolean;
+  secondsUntilDry: number;
+}
+
+interface WatercolorEngine {
+  start(canvas: HTMLCanvasElement, page: { width: number; height: number; paper: PaperKind }): Promise<void>;
+  setPaints(paintIds: string[]): void;               // at most nine
+  growPage(width: number, height: number): void;     // the phone was opened; keeps the painting centered
+  setView(view: { x: number; y: number; zoom: number }): void;
+
+  beginStroke(brush: BrushState, first: PenSample): void;
+  addSamples(samples: PenSample[]): void;
+  endStroke(): void;
+
+  setDryingSpeed(multiplier: number): void;
+  dryNow(): void;
+  wetness(): WetSummary;
+  showWetMap(on: boolean): void;                     // three bands: shiny, damp, nearly dry
+
+  undo(): void;                                      // back to just before the last stroke, wet paint included
+  redo(): void;
+
+  save(): Promise<Blob>;                             // everything needed to continue, wet paint included
+  load(data: Blob): Promise<void>;
+  exportImage(options: { longEdge: number }): Promise<Blob>;
+
+  stop(): void;
+}
+```
+
+The mixing area on screens 10 and 11 is a second, small engine on its own canvas, using the same code.
+
+## Recording
+
+Record every stroke with its samples, brush and timing, plus a small picture at each saved stage. Replay (Phase 5) depends on it, and adding it later would leave old pages without a replay. Store the engine version with each recording.
+
+## Performance targets on the Duo
+
+- The mark appears under the Pencil with no visible lag. Draw the wet mark first and let the simulation catch up.
+- 60 frames per second during a normal stroke. Never below 30 with the whole page wet.
+- If it falls behind, lower the simulation detail before dropping frames.
+- Read all Pencil points between frames (`getCoalescedEvents`) so fast curves stay smooth.
+- At least 20 undo steps.
+
+## Tests
+
+- Automated: water and paint amounts stay within limits, nothing becomes invalid (NaN), the same strokes give the same picture, and save then load gives back the same page.
+- By eye: the seven demos, compared with the pictures in `design/assets/`. Those show the target softness, edges and grain.

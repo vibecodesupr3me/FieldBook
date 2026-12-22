@@ -1,0 +1,118 @@
+# Field Book: product brief
+
+## The idea
+
+A watercolor sketchbook that lives on a folding phone. You see something, take its colors with the camera, try a quick thumbnail on the outer screen, then open the phone and paint it properly. Or you skip all of that and just paint. Finished pages collect into a month.
+
+The paint should behave like watercolor: it flows, blooms, dries, and layers. That behavior is the reason to use the app.
+
+## Decisions already made
+
+- The thumbnail is optional. After taking colors, the choice is "Thumbnail first" or "Paint now".
+- You can always just paint: no camera, no timer, no setup.
+- A page starts with five paints. A + button adds more, up to nine. At nine, the + disappears.
+- Taking a paint out of the tray never changes paint already on the page.
+- Web app first, iOS later.
+
+## The device
+
+- iPhone Duo. Inner display 7.6 inches, 1878 x 2670 pixels. Outer display 5.4 inches, 1398 x 2034 pixels.
+- The designs assume a scale of 3, which gives 890 x 626 open (landscape), 626 x 890 half folded (portrait) and 466 x 678 closed. **These are estimates.** Phase 0 measures the real sizes. Lay out from the space available, never from the device name.
+- Apple Pencil (USB-C): tilt, no pressure, no squeeze, no double-tap.
+- Safari's fold features (Device Posture and Viewport Segments) were still opt-in experimental flags in iOS 27.1. Use them if present, but every fold behavior needs a button that works without them.
+- Installed to the Home Screen as a PWA, so it runs without browser bars.
+
+### What happens when the phone opens or closes
+
+- Closed to open: the page grows. The painting stays the same physical size and stays centered, and blank paper is added around it.
+- Open to closed: nothing is cropped. The outer screen shows part of the same page, and two fingers pan and zoom.
+- Wet paint keeps moving and drying through the change.
+
+## Input
+
+- Pencil paints. Tilt sets stroke width: upright is a fine line, leaning over is a wide wash. Speed sets dryness: a fast stroke skips over the paper texture.
+- The brush carries a load of paint and water. Both run down as you paint.
+- One finger does nothing on the page unless "Finger paints with water" is on. Two fingers pan and zoom.
+- Safari may not deliver Pencil and touch at the same time, so do not design anything that needs both at once.
+- With no Pencil, a finger or mouse paints at a medium tilt. This is also how it is tested on a computer.
+
+## Look
+
+| Use | Value |
+|---|---|
+| Text and dark buttons | `#2A2230` |
+| Main action | `#B8391A` with white text |
+| App background | `#F1F3F4` |
+| Paper | `#FCFBF8` |
+| Cards and light buttons on the background | `#FFFFFF` |
+| Light buttons on paper | `#E6EAEC` |
+| Water button | `#CFE6EE` |
+| Tape | `#9CC2D8` |
+
+- Interface font: Figtree, 500 and 700. Handwritten font: Caveat, 600, for page names, notes and the month.
+- Buttons are pills. One main action per screen.
+- Keep the interface quiet. The painting is the only loud thing on screen.
+
+## The twelve paints
+
+Violet, Coral, Yellow, Indigo, Teal, Cerulean, Green, Viridian, Rose, Ochre, Umber, Grey. A new page starts with the last paints used. The very first page starts with Violet, Coral, Yellow, Indigo and Teal. More paints can come later, so keep them in one data file.
+
+## Build phases
+
+Each phase ends with something the owner can open on the phone. Stop and wait for feedback after each one.
+
+### Phase 0: project and device check
+
+- Set up the project: TypeScript (strict), Vite, React for the interface, Vitest for tests, PWA support.
+- Put it online for free with GitHub Pages, and update it automatically when work is merged.
+- Build one page, `/check`, that reports: the usable screen size and pixel ratio, open and closed; whether resizing keeps the page alive; Pencil events per second; the live tilt angle and direction; whether touches from a resting palm arrive; WebGL2 and float texture support; fold features present. Add a scribble area and a "Copy results" button.
+
+*Done when:* the owner has opened it on the Duo, closed, open and half folded, and pasted the results back. Update the sizes in this brief from those results.
+
+### Phase 1: the watercolor engine
+
+- Build the engine from `docs/ENGINE.md`, with a plain test page at `/lab`: a sheet of paper, the paints, and sliders for the main settings.
+- No app screens yet.
+
+*Done when:* the seven behaviors in `docs/ENGINE.md` can each be seen on the Duo, and painting feels immediate. **Decide here whether it feels like watercolor before building anything else.**
+
+### Phase 2: a complete small app
+
+- Screens 01, 06, 07, 08 and 15.
+- Paint closed or open, add paints up to nine, undo and redo, save a page, find it in the month, open it again and keep painting.
+- On Home, leave out the camera preview and "Take the colors" until Phase 4. Do not show buttons that do nothing.
+- "Finish" saves the page with a name. The tape screen comes in Phase 5.
+- Save automatically. Offer a backup file to export and import, because a browser can clear its storage.
+
+*Done when:* the owner can use it for a week without losing a painting.
+
+### Phase 3: the full painting desk
+
+- Screens 09, 10, 11 and 12: page setup, mixing on the left page, the half-folded layout, and the wet map.
+- The paint side swaps for left-handers.
+
+### Phase 4: painting from a scene
+
+- Screens 02, 03, 04 and 05: camera, color rings, changing a color, the two-minute thumbnail, picking one.
+- Also let the owner choose an existing photo.
+- Match colors by how close they look to the eye (a perceptual color space such as OKLab), not by RGB distance.
+- "Done" on the thumbnail screen reads "Skip" until the first mark.
+- If the thumbnail was skipped, the scene photo takes its place on screen 09.
+- Photos stay on the phone.
+
+### Phase 5: check, tape and replay
+
+- Screens 13, 14 and 16. Replay plays back recorded strokes. "Paint on from here" makes a new page from that stage and leaves the original alone.
+
+### Phase 6: keep and share
+
+- Screens 17, 18 and 19: saved palettes, the postcard, and Pencil setup.
+- "Send" opens the phone's share sheet. "Save to print" makes a print-quality file.
+
+### Phase 7: iOS
+
+- Decide between wrapping the web app and rebuilding natively, based on how the engine performs by then. A native version can read the hinge angle directly.
+
+## Not in this project
+
+Accounts, a server, analytics, ads, social features, AI-generated paintings, layers panels, or tools that are not watercolor.
