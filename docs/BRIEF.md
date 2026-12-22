@@ -31,7 +31,8 @@ The paint should behave like watercolor: it flows, blooms, dries, and layers. Th
 - Pencil: 317 to 378 points per second, in 89 to 98 events per second. No strokes were cut short.
 - Tilt runs from 0 (upright) to 74 degrees (as flat as it goes), read off the page by the owner. Direction of lean is **not confirmed**: only one was seen.
 - No touches arrived while the Pencil was down. Either Safari held them back or no palm was resting.
-- Safe edges were reported as right 84, bottom 34 both closed and open. **Not confirmed:** the same numbers on two different screens may be wrong.
+- Safe edges are right 84, bottom 34, both closed and open. Screenshots confirm the right one: the clock, battery and signal sit in a strip on the right side, not along the top. Closed they are 87 to 147 units down, open 23 to 105 units down. Buttons and text stay out of the strip, which leaves 382 units of width closed and 867 open. Paper may run underneath it.
+- The open height is not constant. It was 669 when recorded, but a later screenshot shows 587, with an empty band of 82 across the top. The cause is **not known**. Layouts must work at both heights.
 - WebGL2 works, with drawing to 16-bit and 32-bit float textures, filtering and blending. Largest texture 16384. The graphics context was not lost when folding.
 
 ### What happens when the phone opens or closes

@@ -38,7 +38,7 @@ Update this section and the current phase at the end of every phase.
 **Current phase: 0 is done. Phase 1 (the watercolor engine) waits for the owner's go-ahead.**
 
 - Done: project setup, publishing, `/check`, and the first run on the Duo. Results are in `docs/BRIEF.md` under "Measured on the Duo".
-- Left to confirm on the Duo: the direction of lean and whether a resting palm sends touches (Phase 1), and the safe edges (Phase 2).
+- Left to confirm on the Duo: the direction of lean and whether a resting palm sends touches (Phase 1), and why the open page sometimes loses 82 units at the top (Phase 2).
 
 Decisions:
 
@@ -52,6 +52,7 @@ Decisions:
 Not decided. Ask the owner; the suggestions are only proposals.
 
 - Phase 2: the closed page (678 tall) is slightly taller than the open screen (669). Suggested: add paper at the sides, keep the full height, pan to reach the last 9.
+- Phase 2: the clock and battery strip takes the right 84 units, where the designs put buttons (such as undo on 06 and 07, and the icons on 01). Closed screens have 382 units of width, not 466. Suggested: move the buttons left and let the paper run under the strip.
 - Phase 2: screens 08 and 15 have no closed layout, and Home (01) has no open one. Suggested: propose them for approval.
 - Phases 2 and 6: a column on screen 15 and the middle cards on 17 cross the fold. Suggested: shift them.
 - Phase 2: the text for screen 15 says empty days stay empty, but the picture skips them. Suggested: follow the picture.
