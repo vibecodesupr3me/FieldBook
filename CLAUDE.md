@@ -35,10 +35,10 @@ New to coding. Explain decisions in plain language. Say exactly what to click or
 
 Update this section and the current phase at the end of every phase.
 
-**Current phase: 0, project and device check.**
+**Current phase: 0 is done. Phase 1 (the watercolor engine) waits for the owner's go-ahead.**
 
-- Done: project setup, publishing workflow, `/check` page.
-- Left: the owner runs `/check` on the Duo closed, open and half folded. Then update the sizes in `docs/BRIEF.md`, which are still estimates.
+- Done: project setup, publishing, `/check`, and the first run on the Duo. Results are in `docs/BRIEF.md` under "Measured on the Duo".
+- Left to confirm on the Duo: the tilt range and directions before Phase 1, and the safe edges before Phase 2.
 
 Decisions:
 
@@ -56,7 +56,7 @@ Before Phase 1:
 
 Later:
 
-- Phase 2: the closed page (678 tall) is taller than the open screen (626). Suggested: add paper at the sides, keep the full height, pan to reach the rest.
+- Phase 2: the closed page (678 tall) is slightly taller than the open screen (669). Suggested: add paper at the sides, keep the full height, pan to reach the last 9.
 - Phase 2: screens 08 and 15 have no closed layout, and Home (01) has no open one. Suggested: propose them for approval.
 - Phases 2 and 6: a column on screen 15 and the middle cards on 17 cross the fold. Suggested: shift them.
 - Phase 2: the text for screen 15 says empty days stay empty, but the picture skips them. Suggested: follow the picture.

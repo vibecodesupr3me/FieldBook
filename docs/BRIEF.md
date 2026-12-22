@@ -17,10 +17,22 @@ The paint should behave like watercolor: it flows, blooms, dries, and layers. Th
 ## The device
 
 - iPhone Duo. Inner display 7.6 inches, 1878 x 2670 pixels. Outer display 5.4 inches, 1398 x 2034 pixels.
-- The designs assume a scale of 3, which gives 890 x 626 open (landscape), 626 x 890 half folded (portrait) and 466 x 678 closed. **These are estimates.** Phase 0 measures the real sizes. Lay out from the space available, never from the device name.
+- Usable sizes, measured in Phase 0 from the Home Screen: **466 x 678 closed** and **951 x 669 open** (landscape). Open and turned upright should be 669 x 951 (not measured). Lay out from the space available, never from the device name.
+- The design pictures were drawn at 890 x 626 open and 626 x 890 half folded, so the real open screen has about 7% more room each way.
+- One layout unit is close to the same physical size on both screens (about 152 to the inch), so keeping a painting's size in units keeps its physical size.
 - Apple Pencil (USB-C): tilt, no pressure, no squeeze, no double-tap.
-- Safari's fold features (Device Posture and Viewport Segments) were still opt-in experimental flags in iOS 27.1. Use them if present, but every fold behavior needs a button that works without them.
+- Safari reports no fold features (Device Posture and Viewport Segments) in version 27.3. Half folding looks exactly like open: same size, no event. Opening and closing do change the size. Use the fold features if they appear, but every fold behavior needs a button that works without them.
 - Installed to the Home Screen as a PWA, so it runs without browser bars.
+
+### Measured on the Duo in Phase 0 (Safari 27.3)
+
+- Opening and folding did not reload the page, and the scribbles stayed.
+- When open, Safari still reports the closed `screen` size (466 x 678) and a pixel ratio of 3. The panel has about 2.8 pixels per unit, so a canvas at ratio 3 draws slightly more than the screen shows. Use the window size, never `screen`.
+- Pencil: 317 to 378 points per second, in 89 to 98 events per second. No strokes were cut short.
+- Tilt seen: 25 to 46 degrees from upright, in one direction. Upright, nearly flat and other directions are **not confirmed**.
+- No touches arrived while the Pencil was down. Either Safari held them back or no palm was resting.
+- Safe edges were reported as right 84, bottom 34 both closed and open. **Not confirmed:** the same numbers on two different screens may be wrong.
+- WebGL2 works, with drawing to 16-bit and 32-bit float textures, filtering and blending. Largest texture 16384. The graphics context was not lost when folding.
 
 ### What happens when the phone opens or closes
 
