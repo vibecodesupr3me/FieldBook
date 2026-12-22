@@ -29,7 +29,7 @@ The paint should behave like watercolor: it flows, blooms, dries, and layers. Th
 - Opening and folding did not reload the page, and the scribbles stayed.
 - When open, Safari still reports the closed `screen` size (466 x 678) and a pixel ratio of 3. The panel has about 2.8 pixels per unit, so a canvas at ratio 3 draws slightly more than the screen shows. Use the window size, never `screen`.
 - Pencil: 317 to 378 points per second, in 89 to 98 events per second. No strokes were cut short.
-- Tilt seen: 25 to 46 degrees from upright, in one direction. Upright, nearly flat and other directions are **not confirmed**.
+- Tilt runs from 0 (upright) to 74 degrees (as flat as it goes), read off the page by the owner. Direction of lean is **not confirmed**: only one was seen.
 - No touches arrived while the Pencil was down. Either Safari held them back or no palm was resting.
 - Safe edges were reported as right 84, bottom 34 both closed and open. **Not confirmed:** the same numbers on two different screens may be wrong.
 - WebGL2 works, with drawing to 16-bit and 32-bit float textures, filtering and blending. Largest texture 16384. The graphics context was not lost when folding.
@@ -44,9 +44,9 @@ The paint should behave like watercolor: it flows, blooms, dries, and layers. Th
 
 - Pencil paints. Tilt sets stroke width: upright is a fine line, leaning over is a wide wash. Speed sets dryness: a fast stroke skips over the paper texture.
 - The brush carries a load of paint and water. Both run down as you paint.
-- One finger does nothing on the page unless "Finger paints with water" is on. Two fingers pan and zoom.
+- Once the app has sensed a Pencil, one finger does nothing on the page unless "Finger paints with water" is on. Two fingers pan and zoom.
 - Safari may not deliver Pencil and touch at the same time, so do not design anything that needs both at once.
-- With no Pencil, a finger or mouse paints at a medium tilt. This is also how it is tested on a computer.
+- Until the app first senses a Pencil, a finger paints at a medium tilt. A mouse always does. This is also how it is tested on a computer.
 
 ## Look
 

@@ -24,7 +24,7 @@ A starting point, not an order. If something better fits the phone, explain why 
 - Keep three layers, as in the well-known 1997 paper "Computer-Generated Watercolor" by Curtis and others: water moving over the paper, paint settling on and lifting off it, and water soaking through it.
 - **Mix colors like paint, not light.** Give each paint its own absorption and scattering values (Kubelka-Munk), in a data file. Yellow and Cerulean must make green. Violet and Yellow must make a muted neutral, not grey light.
 - **Track wet paint per pigment.** Nine paints is the most a page can have active, which fits in three four-channel textures. When an area dries, combine it into one finished color layer. Glazes can then stack without limit.
-- If a paint is taken out of the tray while some is still wet, keep its channel until that paint dries.
+- If a paint is taken out of the tray while some is still wet, keep its channel until that paint dries. Three textures hold twelve channels, so nine paints leave three spare for this.
 - Simulate only the parts of the page that are wet. When everything is dry, stop completely to save battery.
 - Use a fixed time step, so the same strokes give the same result.
 - Check for the texture formats it needs, and show a plain message if the device lacks them.

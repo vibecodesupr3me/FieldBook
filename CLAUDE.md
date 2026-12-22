@@ -38,23 +38,18 @@ Update this section and the current phase at the end of every phase.
 **Current phase: 0 is done. Phase 1 (the watercolor engine) waits for the owner's go-ahead.**
 
 - Done: project setup, publishing, `/check`, and the first run on the Duo. Results are in `docs/BRIEF.md` under "Measured on the Duo".
-- Left to confirm on the Duo: the tilt range and directions before Phase 1, and the safe edges before Phase 2.
+- Left to confirm on the Duo: the direction of lean and whether a resting palm sends touches (Phase 1), and the safe edges (Phase 2).
 
 Decisions:
 
 - The code and the website are public.
+- A finger paints until the app first senses a Pencil, then it stops.
+- The engine keeps spare paint slots for paints swapped out while still wet.
+- The owner has no other engine notes so far, so `docs/ENGINE.md` is the only source.
 
 ## Open questions
 
 Not decided. Ask the owner; the suggestions are only proposals.
-
-Before Phase 1:
-
-- Does a finger paint? The brief says both no and yes. Suggested: it paints until the app first senses a Pencil.
-- Swapping a paint while wet can need more than nine paints at once. Suggested: a few spare slots in the engine.
-- Does the owner have other engine notes or code?
-
-Later:
 
 - Phase 2: the closed page (678 tall) is slightly taller than the open screen (669). Suggested: add paper at the sides, keep the full height, pan to reach the last 9.
 - Phase 2: screens 08 and 15 have no closed layout, and Home (01) has no open one. Suggested: propose them for approval.
