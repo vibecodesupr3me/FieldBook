@@ -1,0 +1,96 @@
+import type { FoldInfo, Platform, ScreenInfo } from '../types';
+import { probeGraphics } from './graphics';
+
+// Not in the standard type definitions yet.
+type FoldNavigator = Navigator & { devicePosture?: EventTarget & { type: string } };
+type FoldWindow = Window & { viewport?: { segments?: ArrayLike<DOMRectReadOnly> | null } };
+
+function safeArea(): ScreenInfo['safeArea'] {
+  const probe = document.createElement('div');
+  probe.style.cssText =
+    'position:fixed;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+  document.body.append(probe);
+  const style = getComputedStyle(probe);
+  const area = {
+    top: parseFloat(style.paddingTop) || 0,
+    right: parseFloat(style.paddingRight) || 0,
+    bottom: parseFloat(style.paddingBottom) || 0,
+    left: parseFloat(style.paddingLeft) || 0,
+  };
+  probe.remove();
+  return area;
+}
+
+function posture(): string | null {
+  const direct = (navigator as FoldNavigator).devicePosture?.type;
+  if (direct) return direct;
+  if (matchMedia('(device-posture: folded)').matches) return 'folded';
+  if (matchMedia('(device-posture: continuous)').matches) return 'continuous';
+  return null;
+}
+
+function fold(): FoldInfo {
+  const segments = (window as FoldWindow).viewport?.segments;
+  return {
+    posture: posture(),
+    segments: segments
+      ? Array.from(segments, ({ x, y, width, height }) => ({ x, y, width, height }))
+      : null,
+  };
+}
+
+export const webPlatform: Platform = {
+  describe: () => navigator.userAgent,
+
+  screen: () => ({
+    viewport: { width: window.innerWidth, height: window.innerHeight },
+    screen: { width: window.screen.width, height: window.screen.height },
+    pixelRatio: window.devicePixelRatio,
+    safeArea: safeArea(),
+    orientation: window.screen.orientation?.type ?? 'unknown',
+    installed: matchMedia('(display-mode: standalone)').matches,
+  }),
+
+  fold,
+
+  onScreenChange(callback) {
+    const targets: [EventTarget | undefined, string][] = [
+      [window, 'resize'],
+      [window.screen.orientation, 'change'],
+      [(navigator as FoldNavigator).devicePosture, 'change'],
+    ];
+    for (const [target, event] of targets) target?.addEventListener(event, callback);
+    return () => {
+      for (const [target, event] of targets) target?.removeEventListener(event, callback);
+    };
+  },
+
+  probeGraphics,
+
+  storage: {
+    read(key) {
+      try {
+        return localStorage.getItem(key);
+      } catch {
+        return null;
+      }
+    },
+    write(key, value) {
+      try {
+        localStorage.setItem(key, value);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  },
+
+  async copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+};

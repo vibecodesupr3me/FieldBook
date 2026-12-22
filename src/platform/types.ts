@@ -1,0 +1,56 @@
+// Everything the app needs from the device. The interface uses only these
+// types, so an iOS version can supply its own implementation.
+
+export interface Size {
+  width: number;
+  height: number;
+}
+
+export interface ScreenInfo {
+  viewport: Size;
+  screen: Size;
+  pixelRatio: number;
+  safeArea: { top: number; right: number; bottom: number; left: number };
+  orientation: string;
+  /** True when opened from the Home Screen icon, without browser bars. */
+  installed: boolean;
+}
+
+export interface FoldInfo {
+  /** 'continuous' or 'folded'; null when the browser cannot say. */
+  posture: string | null;
+  /** The parts of the screen on each side of the fold; null when unsupported. */
+  segments: { x: number; y: number; width: number; height: number }[] | null;
+}
+
+export interface GraphicsInfo {
+  webgl2: boolean;
+  renderer: string;
+  maxTextureSize: number;
+  maxDrawBuffers: number;
+  /** Whether the graphics chip can draw into each kind of texture. */
+  canDrawTo: { rgba16f: boolean; rgba32f: boolean; rg16f: boolean; r16f: boolean };
+  floatFiltering: boolean;
+  floatBlending: boolean;
+}
+
+export interface GraphicsProbe {
+  info: GraphicsInfo;
+  /** How often the browser has thrown away graphics memory since the page opened. */
+  timesLost(): number;
+}
+
+export interface Platform {
+  describe(): string;
+  screen(): ScreenInfo;
+  fold(): FoldInfo;
+  /** Calls back when the size, rotation or fold changes. Returns a stop function. */
+  onScreenChange(callback: () => void): () => void;
+  probeGraphics(): GraphicsProbe;
+  storage: {
+    read(key: string): string | null;
+    write(key: string, value: string): boolean;
+  };
+  /** Resolves to false when the browser refuses. */
+  copyText(text: string): Promise<boolean>;
+}
