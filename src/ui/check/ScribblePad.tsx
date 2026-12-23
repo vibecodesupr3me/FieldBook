@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { anglesFromTilt, tiltDegrees, type PenPoint, type PenStats } from './penStats';
+import { allPoints, toPenPoint } from '../pointer';
+import { tiltDegrees, type PenPoint, type PenStats } from './penStats';
 
 interface Dot {
   x: number;
@@ -16,20 +17,6 @@ interface Props {
 }
 
 const inkColor = '#2A2230';
-
-function toPenPoint(event: PointerEvent): PenPoint {
-  const angles =
-    typeof event.altitudeAngle === 'number'
-      ? { altitude: event.altitudeAngle, azimuth: event.azimuthAngle }
-      : anglesFromTilt(event.tiltX, event.tiltY);
-  return { time: event.timeStamp, ...angles };
-}
-
-/** Everything that happened since the last frame, not only the newest point. */
-function allPoints(event: PointerEvent): PointerEvent[] {
-  const points = event.getCoalescedEvents?.() ?? [];
-  return points.length > 0 ? points : [event];
-}
 
 function drawSegment(ctx: CanvasRenderingContext2D, from: Dot, to: Dot) {
   ctx.lineWidth = to.width;

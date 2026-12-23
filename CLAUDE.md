@@ -13,7 +13,7 @@ A watercolor sketchbook for the iPhone Duo and Apple Pencil (USB-C). Web app fir
 
 - `npm run dev`: run locally. `npm test`: tests. `npm run build`: type check and build.
 - Merging to `main` tests and publishes to https://vibecodesupr3me.github.io/FieldBook/ (`.github/workflows/site.yml`).
-- Each page is its own HTML file (`index.html`, `check/index.html`), because GitHub Pages cannot redirect unknown addresses. List new ones in `vite.config.ts`.
+- Each page is its own HTML file (`index.html`, `check/index.html`, `lab/index.html`), because GitHub Pages cannot redirect unknown addresses. List new ones in `vite.config.ts`.
 
 ## The owner
 
@@ -35,7 +35,11 @@ New to coding. Explain decisions in plain language. Say exactly what to click or
 
 Update this section and the current phase at the end of every phase.
 
-**Current phase: 0 is done. Phase 1 (the watercolor engine) waits for the owner's go-ahead.**
+**Current phase: 1 (the watercolor engine), in three rounds. Round 1 is built and waits for the owner's test on the Duo.**
+
+- Round 1, speed and feel: `/lab` with paper, six paints, Brush, Water, drying, sliders and a speed test.
+- Round 2, real watercolor: all twelve paints, three papers, Lift, Spatter, seven named demos, wet map, "Dry it now".
+- Round 3, never lose anything: undo, save and load, export, recording, growing the page, pan and zoom, recovery when graphics memory is lost.
 
 - Done: project setup, publishing, `/check`, and the first run on the Duo. Results are in `docs/BRIEF.md` under "Measured on the Duo".
 - Left to solve in Phase 2: after folding, the open page can lose 82 units at the top until the app is restarted.
@@ -45,6 +49,9 @@ Decisions:
 - The code and the website are public.
 - A finger paints until the app first senses a Pencil, then it stops.
 - The engine keeps spare paint slots for paints swapped out while still wet.
+- A full wash dries in about 60 seconds, with a slider. Wet paint waits while the app is closed.
+- The brush refills each time the Pencil lifts.
+- No white paint: leave paper bare, or use Lift.
 - The owner has no other engine notes so far, so `docs/ENGINE.md` is the only source.
 
 ## Open questions
