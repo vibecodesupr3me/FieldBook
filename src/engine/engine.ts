@@ -4,12 +4,14 @@ import { GraphicsProblem, makeProgram, makeTarget, makeTexture, type Rect } from
 import { paints } from './paints';
 import { absorbAndScatter, toLinear } from './pigment';
 import * as shaders from './shaders';
+import { secondsDamp, secondsPerWater, WetTiles } from './wetTiles';
 import type {
   BrushState,
   Amounts,
   EngineOptions,
   PaperKind,
   PenSample,
+  Trial,
   Tuning,
   WatercolorEngine,
   WetSummary,
@@ -19,15 +21,12 @@ const stepsPerSecond = 60;
 const cell = 1; // page units per cell of the water grid
 const tile = 32; // cells; wet areas are tracked in squares of this size
 const block = 128; // cells; dry paint is made permanent one block at a time
-const checkEvery = 30; // steps between looks at which tiles are still wet
 const paperPeriod = 512; // units before the paper texture repeats
 const paperPixels = 1024;
 const finishedDetail = 3; // pixels per unit of the finished picture; the Duo shows about 2.8
 const slots = 12;
-
-// Seconds, at normal drying speed. Together about a minute for a full wash.
-const secondsPerWater = 40;
-const secondsDamp = 14;
+const rimEdge = 50; // how much faster the rim dries when the edge is at its strongest
+const tryEvery = 30; // steps between what the crash finder tries
 
 const paperWeights: Record<PaperKind, [number, number, number, number]> = {
   smooth: [0.3, 0.5, 0.6, 1],
@@ -49,16 +48,10 @@ interface Set {
   water: WebGLFramebuffer;
 }
 
-interface Summary {
-  step: number;
-  buffer: WebGLBuffer;
-  ready: WebGLSync;
-}
-
 type Graphics = ReturnType<typeof setUp>;
 
 /** Everything that lives on the graphics chip for one page. */
-function setUp(gl: WebGL2RenderingContext, columns: number, rows: number, bytes: boolean) {
+function setUp(gl: WebGL2RenderingContext, columns: number, rows: number, trial?: Trial) {
   const half = gl.RGBA16F;
   const vertex = shaders.rectVertex;
   // Seven textures change in each step. Few chips can fill only four at once.
@@ -91,12 +84,13 @@ function setUp(gl: WebGL2RenderingContext, columns: number, rows: number, bytes:
       gl.LINEAR,
     ),
     scratch: makePicture(half, blockPixels, blockPixels, gl.NEAREST),
-    summary: makePicture(
-      bytes ? gl.RGBA8 : gl.RGBA32F,
-      Math.ceil(columns / tile),
-      Math.ceil(rows / tile),
-      gl.NEAREST,
-    ),
+    addUp:
+      trial === 'addUp'
+        ? {
+            ...makePicture(gl.RGBA8, Math.ceil(columns / tile), Math.ceil(rows / tile), gl.NEAREST),
+            program: makeProgram(gl, vertex, shaders.summaryFragment),
+          }
+        : null,
     programs: {
       paper: makeProgram(gl, vertex, shaders.paperFragment),
       blank: makeProgram(gl, vertex, shaders.blankFragment),
@@ -104,7 +98,6 @@ function setUp(gl: WebGL2RenderingContext, columns: number, rows: number, bytes:
       steps: splits.map(([first, end]) =>
         makeProgram(gl, vertex, shaders.stepFragment(first, end)),
       ),
-      summary: makeProgram(gl, vertex, shaders.summaryFragment(bytes)),
       finish: makeProgram(gl, vertex, shaders.finishFragment),
       liftOff: makeProgram(gl, vertex, shaders.liftOffFragment),
       fade: makeProgram(gl, vertex, shaders.fadeFragment),
@@ -134,22 +127,11 @@ const overlap = (a: Rect, width: number, height: number): Rect | null => {
   return right > x && bottom > y ? { x, y, width: right - x, height: bottom - y } : null;
 };
 
-/**
- * Rest for the phone after a new sheet. It made the crash on the Duo rarer (1 in 107
- * first strokes instead of 8 in 18) but did not stop it.
- */
-export const settleTime = 1200;
-/** How many kept moves are laid down in a frame. The Pencil makes one a frame. */
-const catchUp = 3;
-
 export function createEngine({
   auto = true,
   onProblem,
-  settle = auto ? settleTime : 0,
   trial,
 }: EngineOptions = {}): WatercolorEngine {
-  const bytes = trial !== 'oldMeasuring';
-  const empty = () => new (bytes ? Uint8Array : Float32Array)(across * down * 4);
   let gl!: WebGL2RenderingContext;
   let g!: Graphics;
   let canvas!: HTMLCanvasElement;
@@ -171,9 +153,7 @@ export function createEngine({
   let pixelRatio = 1;
 
   let steps = 0;
-  let touched = new Int32Array(0); // the last step at which the brush reached each tile
-  let known: Uint8Array | Float32Array = new Uint8Array(0); // the latest summary, four numbers a tile
-  let summary: Summary | null = null;
+  let tiles = new WetTiles(0, 0);
   let toFinish: number[] = []; // blocks with dry paint waiting
   let stroke: BrushStroke | null = null;
   let mixture = new Float32Array(slots);
@@ -191,9 +171,6 @@ export function createEngine({
   let owed = 0; // seconds of paint time not simulated yet
   let running = false;
   let resting = false; // the app is in the background
-  let restedAt = 0;
-  let settledAt = 0; // when a new sheet may be painted on
-  let kept: (() => void)[] = []; // what the person did before that
 
   const recorder = new Recorder<WebGLSync>(
     (done) => gl.getSyncParameter(done, gl.SYNC_STATUS) === gl.SIGNALED,
@@ -247,11 +224,8 @@ export function createEngine({
 
   // --- Which parts of the page are wet ---
 
-  const isWet = (index: number) => known[index * 4]! > 0 || known[index * 4 + 1]! > 0;
-
   /** Wet tiles and their neighbours, joined into as few rectangles as rows allow. */
   function wetRects(): Rect[] {
-    const since = lastSummaryStep;
     const rects: Rect[] = [];
     for (let y = 0; y < down; y += 1) {
       let start = -1;
@@ -259,8 +233,7 @@ export function createEngine({
         let active = false;
         for (let ny = Math.max(0, y - 1); ny <= Math.min(down - 1, y + 1) && x < across; ny += 1) {
           for (let nx = Math.max(0, x - 1); nx <= Math.min(across - 1, x + 1); nx += 1) {
-            const index = ny * across + nx;
-            active ||= touched[index]! >= since || isWet(index);
+            active ||= tiles.active(ny * across + nx);
           }
         }
         if (active && start < 0) start = x;
@@ -278,47 +251,33 @@ export function createEngine({
     return rects;
   }
 
-  let lastSummaryStep = 0;
-
-  function askSummary() {
-    const { target } = g.summary;
-    const program = g.programs.summary;
-    into(target, across, down);
-    program.use();
-    const t = g.sets[current]!.textures;
-    textures(program, { W: t[0]!, D0: t[4]!, D1: t[5]!, D2: t[6]! });
-    gl.uniform1i(program.at('tile'), tile);
-    gl.uniform2f(program.at('size'), across, down);
-    gl.uniform2f(program.at('pace'), secondsPerWater, secondsDamp);
-    drawRects([{ x: 0, y: 0, width: across, height: down }]);
-    const buffer = gl.createBuffer();
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
-    gl.bufferData(gl.PIXEL_PACK_BUFFER, known.byteLength, gl.STREAM_READ);
-    gl.readPixels(0, 0, across, down, gl.RGBA, bytes ? gl.UNSIGNED_BYTE : gl.FLOAT, 0);
-    recorder.note('measure');
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-    summary = { step: steps, buffer, ready: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)! };
-    gl.flush();
-  }
-
-  /** Always at the same step after asking, so the same strokes give the same picture. */
-  function readSummary() {
-    if (!summary) return;
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, summary.buffer);
-    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, known);
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-    gl.deleteBuffer(summary.buffer);
-    gl.deleteSync(summary.ready);
-    lastSummaryStep = summary.step;
-    summary = null;
+  /** Dry paint joins the finished picture one block at a time. */
+  function planFinishing() {
     const perBlock = block / tile;
     const wide = Math.ceil(across / perBlock);
-    for (let i = 0; i < across * down; i += 1) {
-      if (known[i * 4 + 2]! <= 0) continue;
+    for (const i of tiles.toFinish()) {
       const index = Math.floor(Math.floor(i / across) / perBlock) * wide +
         Math.floor((i % across) / perBlock);
       if (!toFinish.includes(index)) toFinish.push(index);
     }
+  }
+
+  /** Only for the crash finder. */
+  function tryAgain() {
+    if (trial === 'addUp') {
+      const { target, program } = g.addUp!;
+      into(target, across, down);
+      program.use();
+      const t = g.sets[current]!.textures;
+      textures(program, { W: t[0]!, D0: t[4]!, D1: t[5]!, D2: t[6]! });
+      gl.uniform1i(program.at('tile'), tile);
+      gl.uniform2f(program.at('size'), across, down);
+      drawRects([{ x: 0, y: 0, width: across, height: down }]);
+    } else {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, g.sets[current]!.water);
+      gl.readPixels(0, 0, 64, 64, gl.RGBA, gl.FLOAT, new Float32Array(64 * 64 * 4));
+    }
+    handOver(trial!);
   }
 
   // --- One step of paint time ---
@@ -350,7 +309,12 @@ export function createEngine({
       if (!area) return;
       for (let y = Math.floor(area.y / tile); y * tile < area.y + area.height; y += 1) {
         for (let x = Math.floor(area.x / tile); x * tile < area.x + area.width; x += 1) {
-          touched[y * across + x] = steps;
+          const index = y * across + x;
+          if (lifting) tiles.touchDry(index);
+          else {
+            const radius = Math.max(from.radius, to.radius) / cell;
+            tiles.touch(index, Math.max(from.water, to.water), radius, tuning.edge * rimEdge);
+          }
         }
       }
       if (!strokeArea) strokeArea = area;
@@ -379,7 +343,7 @@ export function createEngine({
     // Going over the same spot in one stroke wets it once, not twice.
     gl.enable(gl.BLEND);
     gl.blendEquation(gl.MAX);
-    if (trial !== 'noBrush') gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, waiting.length);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, waiting.length);
     gl.disable(gl.BLEND);
     waiting = [];
   }
@@ -399,7 +363,7 @@ export function createEngine({
       const pace = dryAtOnce ? 1000 : dryingSpeed / stepsPerSecond;
       gl.uniform1f(program.at('evaporate'), pace / secondsPerWater);
       gl.uniform1f(program.at('dampening'), pace / secondsDamp);
-      gl.uniform1f(program.at('edge'), tuning.edge * 50);
+      gl.uniform1f(program.at('edge'), tuning.edge * rimEdge);
       gl.uniform1f(program.at('soak'), soak);
       gl.uniform1ui(program.at('stepNumber'), steps);
       gl.uniform1i(program.at('lifting'), lifting ? 1 : 0);
@@ -504,21 +468,19 @@ export function createEngine({
     `${Math.round(rects.reduce((sum, r) => sum + r.width * r.height, 0) / 1000)}k`;
 
   function takeStep() {
-    if (steps % checkEvery === 0 && trial !== 'noMeasuring') {
-      readSummary();
-      askSummary();
-    }
+    if (trial && steps % tryEvery === 0) tryAgain();
     if (waiting.length > 0) recorder.note(`${lifting ? 'lift' : 'brush'} ${waiting.length}`);
     layBrush();
     const rects = wetRects();
     if (rects.length > 0) {
-      if (trial !== 'noWater') {
-        runWater(rects);
-        current = 1 - current;
-      }
+      runWater(rects);
+      current = 1 - current;
       handOver(`water ${cellsIn(rects)}`);
     }
+    tiles.pass(dryingSpeed / stepsPerSecond);
+    if (dryAtOnce) tiles.dryAll();
     dryAtOnce = false;
+    planFinishing();
     if (strokeArea) {
       if (lifting) {
         fadeFinished(strokeArea);
@@ -539,8 +501,7 @@ export function createEngine({
     stroke !== null ||
     waiting.length > 0 ||
     toFinish.length > 0 ||
-    known.some((value) => value > 0) ||
-    touched.some((step) => step >= lastSummaryStep);
+    tiles.anyActive();
 
   // --- The screen ---
 
@@ -590,12 +551,9 @@ export function createEngine({
       schedule();
       return;
     }
-    if (kept.length > 0 && time >= settledAt) {
-      for (const action of kept.splice(0, catchUp)) action();
-    }
     if (!redrawAll && !busy()) {
       lastFrame = 0;
-      if (behind > 0 || kept.length > 0) schedule(); // only to see how long the last frame takes
+      if (behind > 0) schedule(); // only to see how long the last frame takes
       return;
     }
     // After a pause, such as the app being closed, paint time goes on from where it was.
@@ -670,21 +628,14 @@ export function createEngine({
     gl.clearColor(paperColor[0]!, paperColor[1]!, paperColor[2]!, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
     clearStroke();
-    if (summary) {
-      gl.deleteBuffer(summary.buffer);
-      gl.deleteSync(summary.ready);
-    }
-    summary = null;
     stroke = null;
     waiting = [];
     toFinish = [];
     strokeArea = null;
     steps = 0;
-    lastSummaryStep = 0;
     seed = 0;
     current = 0;
-    touched = new Int32Array(across * down).fill(-1);
-    known = empty();
+    tiles = new WetTiles(across, down);
   }
 
   function clearStroke() {
@@ -702,16 +653,6 @@ export function createEngine({
     onProblem?.(lostMessage);
   };
 
-  /** Does it now, or keeps it until the sheet has settled and everything before it is done. */
-  function whenSettled(action: () => void) {
-    if (!running) return;
-    if (kept.length === 0 && performance.now() >= settledAt) action();
-    else {
-      kept.push(action);
-      schedule();
-    }
-  }
-
   function begin(brush: BrushState, first: PenSample) {
     // Anything still waiting belongs to the stroke before.
     if (waiting.length > 0) takeStep();
@@ -726,6 +667,7 @@ export function createEngine({
     lifting = brush.tool === 'lift';
     clearWater = brush.tool === 'water';
     soak = clearWater ? 1 : 0.35;
+    tiles.beginStroke(soak);
     stroke = new BrushStroke(brush, { ...tuning }, seed);
     add([first]);
   }
@@ -772,7 +714,7 @@ export function createEngine({
       rows = Math.ceil(height / cell);
       across = Math.ceil(columns / tile);
       down = Math.ceil(rows / tile);
-      g = setUp(gl, columns, rows, bytes);
+      g = setUp(gl, columns, rows, trial);
 
       const attribute = (place: number, size: number, stride: number, offset: number) => {
         gl.enableVertexAttribArray(place);
@@ -794,7 +736,6 @@ export function createEngine({
       makePaper();
       wipe();
       running = true;
-      settledAt = performance.now() + settle;
       refresh();
     },
 
@@ -814,9 +755,13 @@ export function createEngine({
       refresh();
     },
 
-    beginStroke: (brush, first) => whenSettled(() => begin(brush, first)),
-    addSamples: (samples) => whenSettled(() => add(samples)),
-    endStroke: () => whenSettled(() => (stroke = null)),
+    beginStroke(brush, first) {
+      if (running) begin(brush, first);
+    },
+    addSamples: add,
+    endStroke() {
+      stroke = null;
+    },
 
     setDryingSpeed(multiplier) {
       dryingSpeed = multiplier;
@@ -827,18 +772,16 @@ export function createEngine({
     },
 
     wetness(): WetSummary {
-      let longest = 0;
-      for (let i = 3; i < known.length; i += 4) longest = Math.max(longest, known[i]!);
-      const anyWet = longest > 0 || touched.some((step) => step >= lastSummaryStep);
-      return { anyWet, secondsUntilDry: longest / dryingSpeed };
+      const seconds = tiles.seconds();
+      return { anyWet: seconds > 0, secondsUntilDry: seconds / dryingSpeed };
     },
 
-    dryNow: () =>
-      whenSettled(() => {
-        dryAtOnce = true;
-        takeStep();
-        refresh();
-      }),
+    dryNow() {
+      if (!running) return;
+      dryAtOnce = true;
+      takeStep();
+      refresh();
+    },
     showWetMap(on) {
       wetMap = on;
       refresh();
@@ -853,7 +796,13 @@ export function createEngine({
     },
 
     inspect(): Amounts {
-      const amounts = { water: 0, mostWater: 0, paint: 0, valid: true };
+      const amounts = { water: 0, mostWater: 0, paint: 0, stray: 0, valid: true };
+      const watched = new globalThis.Set<number>();
+      for (const { x, y, width, height } of wetRects()) {
+        for (let row = y; row < y + height; row += 1) {
+          for (let i = x; i < x + width; i += 1) watched.add(row * columns + i);
+        }
+      }
       const values = new Float32Array(columns * rows * 4);
       g.sets[current]!.textures.forEach((texture, index) => {
         const target = makeTarget(gl, [texture]);
@@ -861,6 +810,7 @@ export function createEngine({
         gl.deleteFramebuffer(target);
         values.forEach((value, i) => {
           if (!(value >= 0 && value <= 100)) amounts.valid = false;
+          if (index === 0 && i % 4 === 1 && value > 0 && !watched.has((i - 1) / 4)) amounts.stray += 1;
           if (index > 0) amounts.paint += value;
           else if (i % 4 === 0) {
             amounts.water += value;
@@ -874,7 +824,6 @@ export function createEngine({
     rest() {
       if (!running || resting) return;
       resting = true;
-      restedAt = performance.now();
       cancelAnimationFrame(frame);
       frame = 0;
       // Wait for work already handed over, so none of it runs in the background.
@@ -887,8 +836,6 @@ export function createEngine({
       if (!running || !resting) return;
       resting = false;
       lastFrame = 0;
-      // Left before the sheet had settled: start that over.
-      if (restedAt < settledAt) settledAt = performance.now() + settle;
       // Safari does not always say that it took the graphics away.
       if (gl.isContextLost()) {
         running = false;
@@ -908,10 +855,11 @@ export function createEngine({
         // Give the memory back at once, so the next sheet does not need it twice.
         gl.finish();
         recorder.settled();
-        const { sets, before, now, finished, scratch, summary: small } = g;
+        const { sets, before, now, finished, scratch, addUp } = g;
         for (const texture of [
           ...sets.flatMap((set) => set.textures),
-          ...[before, now, finished, scratch, small].map((picture) => picture.texture),
+          ...[before, now, finished, scratch].map((picture) => picture.texture),
+          ...(addUp ? [addUp.texture] : []),
           paperTexture,
         ]) {
           gl.deleteTexture(texture);

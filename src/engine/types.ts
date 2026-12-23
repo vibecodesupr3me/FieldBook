@@ -25,6 +25,7 @@ export interface BrushState {
   load: number;
 }
 
+/** Worked out from the brush marks, so the time is about right, not exact. */
 export interface WetSummary {
   anyWet: boolean;
   secondsUntilDry: number;
@@ -50,27 +51,23 @@ export interface Amounts {
   mostWater: number;
   /** Paint in the water and settled, before it joins the finished picture. */
   paint: number;
+  /** Wet cells where the engine no longer looks. Must always be 0. */
+  stray: number;
   /** False if any number is negative, endless or not a number. */
   valid: boolean;
 }
 
 /**
- * One change to the engine, for finding a crash.
- * - oldMeasuring: read the wetness back as large decimal numbers, as up to version 13
- * - noMeasuring: never ask the chip which parts are still wet
- * - noBrush: the water runs, but the brush is never drawn
- * - noWater: the brush is drawn, but the water never runs
+ * What the engine no longer does because it lost the graphics on the Duo, split in
+ * two to find which half is at fault. Every half second of painting:
+ * - addUp: the chip adds up what is wet in each tile, and nobody reads it
+ * - readBack: a small piece of the paint is read back, as saving will need
  */
-export type Trial = 'oldMeasuring' | 'noMeasuring' | 'noBrush' | 'noWater';
+export type Trial = 'addUp' | 'readBack';
 
 export interface EngineOptions {
   /** Only for the crash finder. */
   trial?: Trial;
-  /**
-   * Milliseconds after a new sheet in which the graphics chip is left alone.
-   * Strokes made meanwhile are kept and laid down right after.
-   */
-  settle?: number;
   /** False when a test moves time forward itself, with `advance`. */
   auto?: boolean;
   /** Something the person must be told, in plain words. */
