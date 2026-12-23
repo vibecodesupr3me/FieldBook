@@ -38,7 +38,7 @@ Update this section and the current phase at the end of every phase.
 **Current phase: 0 is done. Phase 1 (the watercolor engine) waits for the owner's go-ahead.**
 
 - Done: project setup, publishing, `/check`, and the first run on the Duo. Results are in `docs/BRIEF.md` under "Measured on the Duo".
-- Left to confirm on the Duo: the direction of lean and whether a resting palm sends touches (Phase 1), and why the open page sometimes loses 82 units at the top (Phase 2).
+- Left to solve in Phase 2: after folding, the open page can lose 82 units at the top until the app is restarted.
 
 Decisions:
 
