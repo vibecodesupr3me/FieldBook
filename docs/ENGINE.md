@@ -85,7 +85,7 @@ interface WatercolorEngine {
 }
 ```
 
-`createEngine({ onProblem, trial })` reports trouble in plain words, such as the phone taking back its graphics memory. `trial` is only for the crash finder. `setTuning`, `rest`, `wake`, `advance`, `workReport` and `inspect` exist for `/lab` and the tests.
+`createEngine({ onProblem })` reports trouble in plain words, such as the phone taking back its graphics memory. `setTuning`, `rest`, `wake`, `advance`, `workReport` and `inspect` exist for `/lab` and the tests.
 
 The mixing area on screens 10 and 11 is a second, small engine on its own canvas, using the same code.
 
@@ -126,4 +126,6 @@ Record every stroke with its samples, brush and timing, plus a small picture at 
 - Asking again with another `power` setting does not help after a refusal: on the Duo all three were refused. Only closing Field Book did.
 - One engine paints one sheet. For a new sheet or another paper, stop the engine and start another on a new canvas.
 - One drawing command that runs too long makes the phone stop it, and Safari's graphics then stay dead (WebKit pull request 77629). Hand work over in short pieces with `flush`, and never start a frame while two are unfinished.
-- Never ask the graphics chip for anything back while painting. Every half second the engine used to have it add up which tiles were wet and read that back, and the Duo lost its graphics in 9 of 19 first strokes. Without it, none of 20. A test checks this.
+- Never have the graphics chip add up which tiles are wet, and never ask it for anything back while painting. Every half second the engine used to do both, and the Duo lost its graphics in 9 of 19 first strokes. Without it, none of 20, then none of 40. A test checks this.
+- Tested apart on the Duo, the adding up alone lost the graphics on stroke 13, though nobody read the result. Why is **not known**. Until it is, be wary of any drawing that visits a whole tile of cells for each pixel.
+- Reading back 64 x 64 cells every half second while painting was fine in 20 of 20 strokes. That does not prove a whole page (about 36 MB) is safe. Saving should read small pieces, between strokes, and be tested on the Duo before anything is built on it.

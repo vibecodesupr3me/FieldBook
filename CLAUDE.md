@@ -13,7 +13,7 @@ A watercolor sketchbook for the iPhone Duo and Apple Pencil (USB-C). Web app fir
 
 - `npm run dev`: run locally. `npm test`: tests. `npm run build`: type check and build.
 - Merging to `main` tests and publishes to https://vibecodesupr3me.github.io/FieldBook/ (`.github/workflows/site.yml`).
-- Each page is its own HTML file (`index.html`, `check/index.html`, `lab/index.html`, `finder/index.html`), because GitHub Pages cannot redirect unknown addresses. List new ones in `vite.config.ts`.
+- Each page is its own HTML file (`index.html`, `check/index.html`, `lab/index.html`), because GitHub Pages cannot redirect unknown addresses. List new ones in `vite.config.ts`.
 
 ## The owner
 
@@ -35,7 +35,7 @@ New to coding. Explain decisions in plain language. Say exactly what to click or
 
 Update this section and the current phase at the end of every phase.
 
-**Current phase: 1 (the watercolor engine), in three rounds. Round 1 passed on the Duo (60 frames a second, "feels great", texture to refine). Round 2 is built and waits for the owner's test.**
+**Current phase: 1 (the watercolor engine), in three rounds. Round 1 passed on the Duo (60 frames a second, "feels great", texture to refine). Round 2 runs without crashes on the Duo and waits for the owner's word on the look of version 16. Round 3 starts only when the owner says "start round 3".**
 
 - Round 1, speed and feel: `/lab` with paper, six paints, Brush, Water, drying, sliders and a speed test.
 - Round 2, real watercolor: all twelve paints, three papers, Lift, Spatter, seven named demos, wet map, "Dry it", and finer grain, smoother edges and stronger pools of color to match `design/assets/`.
@@ -51,6 +51,7 @@ Decisions:
 - Every one of the twelve paints has its own place in the engine, so swapping paints never touches the page.
 - A full wash dries in about 60 seconds, with a slider. Wet paint waits while the app is closed.
 - The brush refills each time the Pencil lifts.
+- Paper texture is 50% on the lab's slider, read from the owner's lab report.
 - No white paint: leave paper bare, or use Lift.
 - The owner has no other engine notes so far, so `docs/ENGINE.md` is the only source.
 
@@ -58,8 +59,8 @@ Decisions:
 
 Not decided. Ask the owner; the suggestions are only proposals.
 
-- Phase 1: Safari took the lab's graphics away on the Duo (error 37442), and then refused every new page until Field Book was closed. **Cause found: asking the graphics chip which tiles are still wet**, on the first frame of a stroke and every half second after. The crash finder (`/finder`, `src/ui/finder/plan.ts`) makes first strokes by itself: with that look 9 of 19 crashed, without it none of 20 (1 in 100,000 by luck). Reading it back as bytes or without a buffer did not help, and a rest after a new sheet only made it rarer. Version 15 never asks: `src/engine/wetTiles.ts` works it out from the brush marks. **Not solved until finder 6 and normal painting confirm it on the Duo**; then remove the finder, `Trial` and the summary shader. Finder 6 also tests the two halves of the old look, adding up on the chip and reading back, because **saving in round 3 has to read the painting back**: use that result before designing it. Round 3 must save the painting before the app goes to the background and bring it back by itself, and check that a save survives a crash and a close.
-- Phase 1: is the grid fine enough? Seen very close, edges show small steps. Look at this only once the crash is understood.
+- Phase 1, round 3: the first round 2 engines lost Safari's graphics on the Duo (error 37442). **Solved in version 15**: having the chip add up which tiles are wet was the cause, and `src/engine/wetTiles.ts` replaced it. See the last points of `docs/ENGINE.md` before adding any drawing or reading back. Still open: an earlier version lost the graphics once on return from another app; version 15 came back fine, but only one switch was tried. Round 3 must save the painting before the app goes to the background and bring it back by itself, and check that a save survives a crash and a close. Saving has to read the painting back: small reads passed 20 of 20, a whole page is not tested, so read in small pieces and test that on the Duo first.
+- Phase 1: is the grid fine enough? Seen very close, edges show small steps.
 - Phase 2: the closed page (678 tall) is slightly taller than the open screen (669). Suggested: add paper at the sides, keep the full height, pan to reach the last 9.
 - Phase 2: the clock and battery strip takes the right 84 units, where the designs put buttons (such as undo on 06 and 07, and the icons on 01). Closed screens have 382 units of width, not 466. Suggested: move the buttons left and let the paper run under the strip.
 - Phase 2: screens 08 and 15 have no closed layout, and Home (01) has no open one. Suggested: propose them for approval.

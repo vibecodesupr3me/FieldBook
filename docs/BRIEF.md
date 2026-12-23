@@ -46,6 +46,9 @@ The paint should behave like watercolor: it flows, blooms, dries, and layers. Th
 - The Dark edges demo ran without a crash at its normal pace.
 - Switching apps: four switches kept the wet painting, one lost the graphics on return after 17 seconds away. Reopening the lab worked.
 - Owner: "I wish the paper had slightly more texture". Version 6 raises it and adds a slider.
+- Crash finder 6, automatic first strokes with version 15: new engine 40 of 40 fine; reading 64 x 64 cells back every half second 20 of 20 fine; adding up on the chip crashed on try 13, with the adding up unfinished for 27 ms.
+- Version 15 in the lab, phone open (951 x 587): 12 paper changes, most painted on at once, several minutes of painting and one switch to another app for 21 seconds, all without losing the graphics. Painting ran at 60 frames a second, slowest frame 89 ms (cause **not known**).
+- The owner set Paper texture to 50%, half of what version 6 brought. It is the standard from version 16. The sharpness is not judged yet.
 
 ### What happens when the phone opens or closes
 

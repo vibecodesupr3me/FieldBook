@@ -39,7 +39,7 @@ export default defineConfig({
   ],
   build: {
     rolldownOptions: {
-      input: { home: file('./index.html'), check: file('./check/index.html'), lab: file('./lab/index.html'), finder: file('./finder/index.html') },
+      input: { home: file('./index.html'), check: file('./check/index.html'), lab: file('./lab/index.html') },
     },
   },
   test: { include: ['tests/**/*.test.ts'] },
