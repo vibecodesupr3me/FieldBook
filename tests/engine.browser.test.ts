@@ -262,4 +262,24 @@ describe('the engine in a browser', () => {
     expect(result.after).toBeGreaterThan(0);
     await page.close();
   }, 60_000);
+
+  it('asks for the graphics with the power setting it was given', async () => {
+    const page = await openEngine();
+    const result = await page.evaluate(async () => {
+      const asked: unknown[] = [];
+      const original = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: unknown[]) {
+        asked.push((args[1] as WebGLContextAttributes | undefined)?.powerPreference);
+        return (original as (...a: unknown[]) => unknown).apply(this, args);
+      } as typeof original;
+      for (const power of [undefined, 'low-power', 'high-performance'] as const) {
+        const engine = window.engineModule.createEngine({ power });
+        await engine.start(document.createElement('canvas'), { width: 64, height: 64, paper: 'cold' });
+        engine.stop();
+      }
+      return asked;
+    });
+    expect(result).toEqual(['default', 'low-power', 'high-performance']);
+    await page.close();
+  }, 60_000);
 });
