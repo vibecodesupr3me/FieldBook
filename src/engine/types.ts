@@ -96,7 +96,10 @@ export interface WatercolorEngine {
    * leaves the graphics alone. The painting stays, and wet paint waits.
    */
   rest(): void;
-  /** Call when the app is in front again. Reports a problem if the graphics were lost. */
+  /**
+   * Call when the app is in front again. Reports a problem if the graphics were lost.
+   * Goes on after half a second; strokes made in the meantime are painted then.
+   */
   wake(): void;
   /** For the lab: the slowest, the latest and any unfinished work of the graphics chip. */
   workReport(): string[];

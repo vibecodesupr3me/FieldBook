@@ -224,10 +224,12 @@ describe('the engine in a browser', () => {
     const result = await page.evaluate(async () => {
       const proto = WebGL2RenderingContext.prototype;
       const order: string[] = [];
+      const times: number[] = [];
       for (const name of ['drawArraysInstanced', 'finish'] as const) {
         const original = proto[name] as (...args: unknown[]) => void;
         (proto as unknown as Record<string, unknown>)[name] = function (...args: unknown[]) {
           order.push(name);
+          times.push(performance.now());
           return original.apply(this, args);
         };
       }
@@ -251,17 +253,27 @@ describe('the engine in a browser', () => {
       await frames(20);
       const during = order.length - before;
       const wet = engine.wetness().anyWet;
+      // The chip gets a moment to come back too. A stroke made meanwhile is kept.
+      const brush = { tool: 'brush', size: 40, mix: [{ paintId: 'coral', amount: 1 }], water: 1, load: 1 } as const;
+      const paintBefore = engine.inspect().paint;
+      const back = performance.now();
       engine.wake();
+      engine.beginStroke({ ...brush, mix: [...brush.mix] }, { x: 40, y: 30, tilt: 1, azimuth: 0, speed: 0, time: 0 });
+      engine.endStroke();
+      await new Promise((r) => setTimeout(r, 700));
       await frames(20);
       const after = order.length - before;
+      const calm = times[before]! - back;
+      const kept = engine.inspect().paint > paintBefore * 1.2;
       // The graphics vanish in the background without a word.
       engine.rest();
       proto.isContextLost = () => true;
       engine.wake();
-      return { last, during, wet, after, problems: problems.length };
+      return { last, during, wet, calm, kept, after, problems: problems.length };
     });
-    expect(result).toMatchObject({ last: 'finish', during: 0, wet: true, problems: 1 });
+    expect(result).toMatchObject({ last: 'finish', during: 0, wet: true, kept: true, problems: 1 });
     expect(result.after).toBeGreaterThan(0);
+    expect(result.calm).toBeGreaterThan(450);
     await page.close();
   }, 60_000);
 

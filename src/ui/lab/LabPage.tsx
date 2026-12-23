@@ -309,7 +309,7 @@ export function LabPage() {
       [...(engineRef.current?.workReport().map((line) => `now: ${line}`) ?? []), ...log.all()],
     );
     const copied = await platform.copyText(report);
-    setMessage(copied ? 'Copied. Paste it into the chat.' : `Copying was blocked. ${report}`);
+    setMessage(copied ? `Copied, ${labVersion}. Paste it into the chat.` : `Copying was blocked. ${report}`);
   };
 
   return (
@@ -442,7 +442,9 @@ export function LabPage() {
               Hide
             </button>
           </div>
-          <p className="lab-status">{status}</p>
+          <p className="lab-status">
+            {status} <small>{labVersion}</small>
+          </p>
         </section>
       )}
     </main>
