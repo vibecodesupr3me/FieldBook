@@ -92,7 +92,11 @@ void main() {
   result = vec4(0.0, 0.0, 0.0, textureLod(paper, gl_FragCoord.xy * cell / period, 1.0).x);
 }`;
 
-/** Pieces of brush mark, as a line whose width changes along the way. */
+/**
+ * Pieces of brush mark, as a line whose width changes along the way.
+ * All corners of a piece carry the same values. Never mark those `flat`: on
+ * iPhones that sends every draw through a faulty part of Safari.
+ */
 export const brushVertex = `${head}
 layout(location=0) in vec3 from;
 layout(location=1) in vec3 to;
@@ -100,7 +104,7 @@ layout(location=2) in vec3 fromLoad;
 layout(location=3) in vec3 toLoad;
 uniform vec2 size;
 out vec2 at;
-flat out vec3 a; flat out vec3 b; flat out vec3 loadA; flat out vec3 loadB;
+out vec3 a; out vec3 b; out vec3 loadA; out vec3 loadB;
 void main() {
   float reach = max(from.z, to.z) * 1.6 + 4.0;
   vec2 low = min(from.xy, to.xy) - reach, high = max(from.xy, to.xy) + reach;
@@ -111,7 +115,7 @@ void main() {
 
 export const brushFragment = `${head}
 in vec2 at;
-flat in vec3 a; flat in vec3 b; flat in vec3 loadA; flat in vec3 loadB;
+in vec3 a; in vec3 b; in vec3 loadA; in vec3 loadB;
 uniform sampler2D W;
 uniform float seed;
 uniform float soft;     // 1 for lifting, which has no crisp edge

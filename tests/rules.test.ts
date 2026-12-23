@@ -35,6 +35,11 @@ describe('project rules', () => {
     expect(breaking('platform', importsUi)).toEqual([]);
   });
 
+  it('no flat values between shaders, which make Safari lose the graphics', () => {
+    expect(breaking('engine', /\bflat\s+(?:in|out)\b/)).toEqual([]);
+    expect(/\bflat\s+(?:in|out)\b/.test('flat out vec3 a;')).toBe(true);
+  });
+
   it('nothing reads Pencil pressure', () => {
     expect(breaking('.', /\bpressure\b/i)).toEqual([]);
   });
