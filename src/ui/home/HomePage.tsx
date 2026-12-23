@@ -6,6 +6,9 @@ export function HomePage() {
         <a className="pill main" href={`${import.meta.env.BASE_URL}lab/`}>
           Open the paint lab
         </a>
+        <a className="pill light" href={`${import.meta.env.BASE_URL}finder/`}>
+          Open the crash finder
+        </a>
         <a className="pill light" href={`${import.meta.env.BASE_URL}check/`}>
           Open the device check
         </a>

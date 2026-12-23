@@ -124,5 +124,5 @@ Record every stroke with its samples, brush and timing, plus a small picture at 
 - Call `rest()` when the app goes to the background and `wake()` when it returns. iOS refuses graphics work from the background, and Safari may then refuse new graphics until it is quit. Never ask for a new context while hidden.
 - Never use `flat` values between the shaders. Safari turns WebGL into Metal, and `flat` sends every such draw through extra code that is known to lose the graphics (WebKit bugs 286297 and 289601; MapLibre removed them too). A test checks this.
 - Asking again with another `power` setting does not help after a refusal: on the Duo all three were refused. Only closing Field Book did.
-- One engine paints one sheet. Never wipe a used page or change its paper: on the Duo the graphics were lost soon after, also with a new paper texture. Stop the engine and start another on a new canvas.
+- One engine paints one sheet. For a new sheet or another paper, stop the engine and start another on a new canvas.
 - One drawing command that runs too long makes the phone stop it, and Safari's graphics then stay dead (WebKit pull request 77629). Hand work over in short pieces with `flush`, and never start a frame while two are unfinished.

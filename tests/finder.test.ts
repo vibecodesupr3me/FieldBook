@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest';
+import { fresh, parse, plan, record, report, type Progress } from '../src/ui/finder/plan';
+
+const start = (): Progress => ({ ...fresh(), running: true });
+const good = (progress: Progress, times: number) => {
+  let next = progress;
+  for (let i = 0; i < times; i += 1) next = record(next, null);
+  return next;
+};
+
+describe('the crash finder', () => {
+  it('moves on to the first change after the engine as it is has crashed', () => {
+    const next = record(good(start(), 6), 'brush 8');
+    expect(next).toMatchObject({ running: true, at: 1 });
+    expect(next.results[0]).toEqual({ good: 6, crash: 'brush 8' });
+    expect(report(next, 'Duo')).toContain('As it is now: CRASHED on try 7 (brush 8)');
+  });
+
+  it('stops when the engine as it is never crashes', () => {
+    const next = good(start(), plan[0]!.tries);
+    expect(next).toMatchObject({ running: false, at: plan.length });
+  });
+
+  it('goes through every change and then ends', () => {
+    let next = record(start(), 'x');
+    for (const { tries } of plan.slice(1)) next = good(next, tries);
+    expect(next).toMatchObject({ running: false, at: plan.length });
+    expect(report(next, '')).toContain('Small sheet: 25 of 25 fine');
+  });
+
+  it('remembers across a crash, and starts over from damaged notes', () => {
+    const next = record(good(start(), 3), 'x');
+    expect(parse(JSON.stringify(next))).toEqual(next);
+    expect(parse('{')).toEqual(fresh());
+    expect(parse(null)).toEqual(fresh());
+  });
+});

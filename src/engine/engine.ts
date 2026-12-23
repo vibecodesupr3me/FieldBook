@@ -50,19 +50,20 @@ interface Set {
 
 interface Summary {
   step: number;
-  buffer: WebGLBuffer;
-  ready: WebGLSync;
+  buffer: WebGLBuffer | null; // null when `values` was read straight away
+  values: Float32Array | null;
+  ready: WebGLSync | null;
 }
 
 type Graphics = ReturnType<typeof setUp>;
 
 /** Everything that lives on the graphics chip for one page. */
-function setUp(gl: WebGL2RenderingContext, columns: number, rows: number) {
+function setUp(gl: WebGL2RenderingContext, columns: number, rows: number, halves: boolean) {
   const half = gl.RGBA16F;
   const vertex = shaders.rectVertex;
   // Seven textures change in each step. Few chips can fill only four at once.
   const splits: [number, number][] =
-    (gl.getParameter(gl.MAX_DRAW_BUFFERS) as number) >= 7 ? [[0, 7]] : [[0, 4], [4, 7]];
+    !halves && (gl.getParameter(gl.MAX_DRAW_BUFFERS) as number) >= 7 ? [[0, 7]] : [[0, 4], [4, 7]];
   const makeSet = (): Set => {
     const textures = Array.from({ length: 7 }, () =>
       makeTexture(gl, half, columns, rows, { filter: gl.LINEAR }),
@@ -136,6 +137,7 @@ const overlap = (a: Rect, width: number, height: number): Rect | null => {
 export function createEngine({
   auto = true,
   onProblem,
+  trial,
 }: EngineOptions = {}): WatercolorEngine {
   let gl!: WebGL2RenderingContext;
   let g!: Graphics;
@@ -186,7 +188,8 @@ export function createEngine({
   /** Hands this part over now. Short pieces, because a phone stops work that takes too long. */
   function handOver(what: string) {
     recorder.note(what);
-    if (auto) gl.flush();
+    if (trial === 'wait') gl.finish();
+    else if (auto) gl.flush();
   }
 
   // --- Drawing helpers ---
@@ -275,22 +278,31 @@ export function createEngine({
     gl.uniform2f(program.at('size'), across, down);
     gl.uniform2f(program.at('pace'), secondsPerWater, secondsDamp);
     drawRects([{ x: 0, y: 0, width: across, height: down }]);
+    if (trial === 'direct') {
+      const values = new Float32Array(across * down * 4);
+      gl.readPixels(0, 0, across, down, gl.RGBA, gl.FLOAT, values);
+      summary = { step: steps, buffer: null, values, ready: null };
+      return;
+    }
     const buffer = gl.createBuffer();
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
     gl.bufferData(gl.PIXEL_PACK_BUFFER, across * down * 16, gl.STREAM_READ);
     gl.readPixels(0, 0, across, down, gl.RGBA, gl.FLOAT, 0);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-    summary = { step: steps, buffer, ready: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)! };
+    summary = { step: steps, buffer, values: null, ready: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)! };
     gl.flush();
   }
 
   /** Always at the same step after asking, so the same strokes give the same picture. */
   function readSummary() {
     if (!summary) return;
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, summary.buffer);
-    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, known);
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-    gl.deleteBuffer(summary.buffer);
+    if (summary.values) known.set(summary.values);
+    else {
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, summary.buffer);
+      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, known);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      gl.deleteBuffer(summary.buffer);
+    }
     gl.deleteSync(summary.ready);
     lastSummaryStep = summary.step;
     summary = null;
@@ -587,7 +599,7 @@ export function createEngine({
     for (let i = 0; i < count; i += 1) takeStep();
     owed = Math.min(Math.max(0, owed - count / stepsPerSecond), 1 / stepsPerSecond);
     if (redrawAll || count > 0) {
-      const rects = redrawAll ? null : wetRects();
+      const rects = redrawAll || trial === 'whole' ? null : wetRects();
       draw(rects);
       recorder.note(rects ? `view ${cellsIn(rects)}` : 'view all');
       recorder.close(gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!, time);
@@ -665,6 +677,25 @@ export function createEngine({
     known = new Float32Array(across * down * 4);
   }
 
+  /** Uses the programs of a stroke once on the dry, empty page, which stays as it is. */
+  function warmUp() {
+    const nothing = { x: 0, y: 0, radius: 1, water: 0, paint: 0, dry: 0 };
+    waiting = [[nothing, nothing]];
+    layBrush();
+    for (let i = 0; i < 2; i += 1) {
+      runWater([{ x: 0, y: 0, width: columns, height: rows }]);
+      current = 1 - current;
+    }
+    copy(g.now.target, g.before.target, strokeArea!, strokeArea!.x, strokeArea!.y);
+    askSummary();
+    gl.finish();
+    readSummary();
+    strokeArea = null;
+    touched.fill(-1);
+    lastSummaryStep = 0;
+    gl.finish();
+  }
+
   function clearStroke() {
     gl.clearColor(0, 0, 0, 0);
     for (const { target } of [g.before, g.now]) {
@@ -700,7 +731,7 @@ export function createEngine({
         antialias: false,
         depth: false,
         stencil: false,
-        preserveDrawingBuffer: true, // so only the wet parts need drawing again
+        preserveDrawingBuffer: trial !== 'whole', // so only the wet parts need drawing again
         powerPreference: 'default',
       });
       canvas.removeEventListener('webglcontextcreationerror', onRefused);
@@ -722,7 +753,7 @@ export function createEngine({
       rows = Math.ceil(height / cell);
       across = Math.ceil(columns / tile);
       down = Math.ceil(rows / tile);
-      g = setUp(gl, columns, rows);
+      g = setUp(gl, columns, rows, trial === 'halves');
 
       const attribute = (place: number, size: number, stride: number, offset: number) => {
         gl.enableVertexAttribArray(place);
@@ -743,6 +774,7 @@ export function createEngine({
       paperTexture = null;
       makePaper();
       wipe();
+      if (trial === 'warm') warmUp();
       running = true;
       refresh();
     },

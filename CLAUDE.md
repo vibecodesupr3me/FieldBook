@@ -13,7 +13,7 @@ A watercolor sketchbook for the iPhone Duo and Apple Pencil (USB-C). Web app fir
 
 - `npm run dev`: run locally. `npm test`: tests. `npm run build`: type check and build.
 - Merging to `main` tests and publishes to https://vibecodesupr3me.github.io/FieldBook/ (`.github/workflows/site.yml`).
-- Each page is its own HTML file (`index.html`, `check/index.html`, `lab/index.html`), because GitHub Pages cannot redirect unknown addresses. List new ones in `vite.config.ts`.
+- Each page is its own HTML file (`index.html`, `check/index.html`, `lab/index.html`, `finder/index.html`), because GitHub Pages cannot redirect unknown addresses. List new ones in `vite.config.ts`.
 
 ## The owner
 
@@ -58,7 +58,7 @@ Decisions:
 
 Not decided. Ask the owner; the suggestions are only proposals.
 
-- Phase 1: Safari takes the lab's graphics away on the Duo (error 37442), and then refuses every new page until Field Book is closed (probably WebKit bug 328185, pull request 77629). Two separate tests on version 10: changing the paper crashed, once without ever leaving the app; leaving the app three times without changing the paper was fine for 27 strokes. So wiping a used page seems to do the harm, and it shows up to 15 seconds later. **Why is not known.** Version 11 never wipes: a new sheet is a new engine on a new canvas. **Not solved until confirmed on the Duo.** `/lab` keeps a log (More, Copy results), and `src/engine/recorder.ts` names the unfinished work at a crash. Round 3 must save the painting before the app goes to the background and bring it back by itself.
+- Phase 1: Safari takes the lab's graphics away on the Duo (error 37442), and then refuses every new page until Field Book is closed (probably WebKit bug 328185, pull request 77629). **The cause is not known.** Versions 3 to 11 each removed a suspect and it still happened: too much work at once, the background, `flat` values, redrawing the paper, wiping the page. What the logs share: nearly always the first stroke on a new sheet, perhaps one time in six, so a few good tries prove nothing. `/finder` now makes first strokes by itself with one engine change at a time (`src/ui/finder/plan.ts`, `Trial` in `src/engine/types.ts`). **Use its results before changing anything else**, then remove the finder and the trials that lost. Round 3 must save the painting before the app goes to the background and bring it back by itself.
 - Phase 1: is the grid fine enough? Seen very close, edges show small steps. Look at this only once the crash is understood.
 - Phase 2: the closed page (678 tall) is slightly taller than the open screen (669). Suggested: add paper at the sides, keep the full height, pan to reach the last 9.
 - Phase 2: the clock and battery strip takes the right 84 units, where the designs put buttons (such as undo on 06 and 07, and the icons on 01). Closed screens have 382 units of width, not 466. Suggested: move the buttons left and let the paper run under the strip.
