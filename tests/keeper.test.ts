@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Action, EngineState, Piece, Replay } from '../src/engine';
-import { Keeper, openLast, type Sheet } from '../src/ui/keeper';
+import { Keeper, openLast, openRecording, type Sheet } from '../src/ui/keeper';
 
 const sheet: Sheet = { width: 200, height: 150, paper: 'rough' };
 
@@ -30,7 +30,9 @@ const piece = ({ layer, index, version }: Listed): Piece => ({
   parts: layer === 'dry' ? [new Uint16Array([version, index])] : [new Uint16Array([7, index]), null],
 });
 const end = (step: number): Action => ({ step, kind: 'end' });
-const begin = (step: number, moment: number) => ({ step, kind: 'begin', moment }) as Action;
+const first = { x: 1, y: 2, tilt: 0, azimuth: 0, speed: 3, time: 0 };
+const brush = { tool: 'water' as const, size: 9, mix: [], water: 1, load: 0 };
+const begin = (step: number, moment: number): Action => ({ step, kind: 'begin', moment, brush, first });
 const jump = (step: number, to: number, moment: number): Action => ({ step, kind: 'jump', to, moment });
 /** The keeper stores this without looking at it. */
 const stateAt = (steps: number) => ({ steps }) as EngineState;
@@ -355,6 +357,69 @@ describe('keeping a painting', () => {
     expect(stepsOf(painting.actions)).toEqual([20, 21, 401]);
     await copy(keeper, 700, [1], [[5, 1]]);
     expect(await stateOf(files)).toBe(700);
+  });
+
+  it('keeps every stroke for the replay, also after closing, and pictures of the pauses', async () => {
+    const { kept, files } = memory();
+    const done: Action[] = [];
+    const act = (keeper: Keeper, ...actions: Action[]) => {
+      for (const action of actions) keeper.did(action);
+      done.push(...actions);
+    };
+    let keeper = await newKeeper(files);
+    expect((await openRecording(files))!.actions).toEqual([]);
+    act(keeper, begin(1, 1), { step: 2, kind: 'add', samples: [first, first] }, end(3));
+    await copy(keeper, 10, [1], [[5, 1]]);
+    act(keeper, begin(20, 2), end(25));
+    await copy(keeper, 400, [1], [[5, 1]]);
+    await keeper.keepStage({ file: new Blob(['a picture'], { type: 'image/jpeg' }), width: 9, height: 8, step: 400 });
+    act(keeper, begin(500, 3), end(505), jump(520, 3, 4));
+    await copy(keeper, 900, [1], [[5, 1]]);
+    await keeper.close();
+    const report = keeper.report().join();
+    expect(report).toContain('recording of 3 strokes with 5 points, 1 small pictures');
+
+    const opened = (await openLast(files))!;
+    keeper = new Keeper(files);
+    keeper.resume(opened, sheet);
+    await settled();
+    expect(keeper.report().join()).toContain('recording of 3 strokes with 5 points, 1 small pictures');
+    act(keeper, begin(910, 5), end(915));
+    await copy(keeper, 1300, [1], [[5, 2]]);
+    act(keeper, begin(1310, 6));
+    await copy(keeper, 1700, [1], [[5, 3]]);
+    act(keeper, end(1800));
+    await keeper.close();
+    expect(await openRecording(files)).toEqual({ sheet, engines: [1], actions: done });
+    const names = [...kept.keys()];
+    expect(names.filter((name) => name.includes('/replay/strokes/')).length).toBeGreaterThan(1);
+    const [stage] = names.filter((name) => name.includes('/replay/pictures/')).map((name) => kept.get(name));
+    expect(stage).toMatchObject({ step: 400, width: 9, height: 8, type: 'image/jpeg', at: 1_000_000 });
+    expect(new TextDecoder().decode((stage as { bytes: ArrayBuffer }).bytes)).toBe('a picture');
+
+    // It goes together with the painting.
+    await vi.advanceTimersByTimeAsync(1);
+    keeper = await newKeeper(files);
+    expect([...kept.keys()].filter((name) => name.includes('/replay/'))).toEqual([]);
+  });
+
+  it('records nothing for a painting whose first strokes are gone already', async () => {
+    const { kept, files } = memory();
+    let keeper = await newKeeper(files);
+    const latest = kept.get('painting/latest') as { recording?: unknown };
+    delete latest.recording; // as before version 25
+    keeper = new Keeper(files);
+    keeper.resume((await openLast(files))!, sheet);
+    expect(keeper.recorded).toBe(false);
+    for (const step of [10, 400, 800]) {
+      keeper.did(begin(step - 5, step));
+      await copy(keeper, step, [1], [[5, 1]]);
+    }
+    await keeper.keepStage({ file: new Blob(['a']), width: 1, height: 1, step: 1 });
+    await keeper.close();
+    expect([...kept.keys()].filter((name) => name.includes('/replay/'))).toEqual([]);
+    expect(await openRecording(files)).toBeNull();
+    expect(keeper.report().join()).toContain('no recording');
   });
 
   it('has stored everything once it is closed', async () => {

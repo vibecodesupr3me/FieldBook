@@ -5,9 +5,11 @@ import { GraphicsProblem, makeProgram, makeTarget, makeTexture, type Rect } from
 import { paints } from './paints';
 import { absorbAndScatter, toLinear } from './pigment';
 import * as shaders from './shaders';
+import { takePicture, type Square } from './picture';
 import { areaOf, piecesIn, pieceSize, placedOn, scaled, type Size } from './pieces';
+import { storable } from './recording';
 import { Snapshots, type Snapshot } from './snapshots';
-import { Timeline } from './timeline';
+import { stepsIn, Timeline } from './timeline';
 import { secondsDamp, secondsPerWater, WetTiles } from './wetTiles';
 import type {
   BrushState,
@@ -18,6 +20,7 @@ import type {
   History,
   PaperKind,
   PenSample,
+  Picture,
   Piece,
   Replay,
   SavedPainting,
@@ -47,6 +50,8 @@ const piecesAtOnce = 4;
  * over takes up to 175 of them, and the finished picture under it up to 225 more.
  */
 const mostPlaces = 640;
+/** Pixels along a side. Safari refuses pictures that are much larger. */
+const largestPicture = 4096;
 /** Milliseconds to leave the graphics chip alone when the app is back in front. */
 const calmAfterReturn = 500;
 
@@ -63,6 +68,7 @@ const deskColor = [241 / 255, 243 / 255, 244 / 255] as const;
 
 const refusedMessage = 'The phone would not lend its graphics memory just now.';
 const lostMessage = 'The phone took back its graphics memory.';
+const noPictureMessage = 'The picture could not be made. Your painting is safe.';
 
 interface Set {
   textures: WebGLTexture[]; // W, P0-2, D0-2
@@ -199,9 +205,13 @@ export function createEngine({
   let resting = false; // the app is in the background, or only just back
   let returning = false; // drawing the page once before any other work
   let returnTimer: ReturnType<typeof setTimeout> | undefined;
-  let held: (() => void)[] = []; // what was asked for while resting or putting a painting back
-  let loading: Generator<void, number> | null = null; // the work of painting something again
-  let working = false; // that is for undo, so the page still shows what it did
+  let held: (() => void)[] = []; // what was asked for while resting or loading
+  /** Work that takes many frames, while paint and strokes wait: painting again, or a picture. */
+  let loading: Generator<void, number> | null = null;
+  let plain = false; // shows plain paper until the painting is back
+  let watcher: ((done: number) => void) | null = null; // looks on while it is painted again
+  let working = false; // painting again for undo
+  let noPictures: (() => void)[] = []; // tells who asked for one that it will not come
   let whenLoaded: { resolve(steps: number): void; reject(error: unknown): void } | null = null;
 
   const recorder = new Recorder<WebGLSync>(
@@ -689,6 +699,7 @@ export function createEngine({
     const start = ran;
     let rested = ran;
     let next = 0;
+    const all = watcher ? stepsIn(list, steps, until) : 0;
     while (next < list.length || steps < until) {
       const one = list[next];
       if (one && one.step <= steps) {
@@ -701,6 +712,7 @@ export function createEngine({
       } else takeStep();
       if (ran - rested >= mostSteps) {
         rested = ran;
+        watcher?.((ran - start) / all);
         yield;
       }
     }
@@ -720,8 +732,13 @@ export function createEngine({
       whenLoaded = null;
       return;
     }
-    if (!result.done) return;
+    if (!result.done) {
+      if (watcher) draw(null);
+      return;
+    }
     loading = null;
+    plain = false;
+    watcher = null;
     // The Pencil was still down when the app stopped.
     if (stroke) act({ kind: 'end' });
     lastFrame = 0;
@@ -736,36 +753,15 @@ export function createEngine({
   function draw(rects: Rect[] | null) {
     const { width, height } = canvas;
     const scale = view.zoom * pixelRatio;
-    const program = g.programs.view;
     into(null, width, height);
-    if (loading && !working) {
+    if (plain) {
       const [red, green, blue] = paperOnScreen;
       gl.clearColor(red!, green!, blue!, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
       return;
     }
-    program.use();
-    textures(program, {
-      ...stateTextures(g.sets[current]!),
-      paper: paperTexture!,
-      finished: g.finished.texture,
-    });
-    paintUniforms(program);
-    gl.uniform2f(program.at('size'), width, height);
-    gl.uniform2f(program.at('canvas'), width, height);
-    gl.uniform2f(program.at('middle'), view.x, view.y);
-    gl.uniform2f(program.at('pageSize'), page.width, page.height);
-    gl.uniform1f(program.at('scale'), scale);
-    gl.uniform1f(program.at('period'), paperPeriod);
-    gl.uniform2f(program.at('origin'), origin.x * cell, origin.y * cell);
-    gl.uniform3fv(program.at('desk'), deskColor);
-    gl.uniform1f(program.at('relief'), 0.135 * tuning.relief);
-    gl.uniform1f(program.at('wetShows'), tuning.wetShows);
-    gl.uniform1i(program.at('wetMap'), wetMap ? 1 : 0);
-    gl.uniform1f(program.at('cell'), cell);
     const whole = { x: 0, y: 0, width, height };
-    if (!rects) return drawRects([whole]);
-    const parts = rects.map((r) => {
+    const parts = rects?.map((r) => {
       const x = (r.x * cell - page.width / 2 - view.x) * scale + width / 2;
       const y = (r.y * cell - page.height / 2 - view.y) * scale + height / 2;
       const tall = r.height * cell * scale;
@@ -775,7 +771,95 @@ export function createEngine({
         height,
       );
     });
-    drawRects(parts.filter((part) => part !== null));
+    drawPainting(width, height, view, scale, true, parts?.filter((part) => part !== null) ?? [whole]);
+  }
+
+  /**
+   * Draws these parts of the painting into the target that is in place, `scale` pixels to a
+   * page unit. `aids` are for the person who paints: the wet map and the tone of wet paper.
+   */
+  function drawPainting(
+    width: number, height: number, middle: { x: number; y: number }, scale: number, aids: boolean, parts: Rect[],
+  ) {
+    const program = g.programs.view;
+    program.use();
+    textures(program, {
+      ...stateTextures(g.sets[current]!),
+      paper: paperTexture!,
+      finished: g.finished.texture,
+    });
+    paintUniforms(program);
+    gl.uniform2f(program.at('size'), width, height);
+    gl.uniform2f(program.at('canvas'), width, height);
+    gl.uniform2f(program.at('middle'), middle.x, middle.y);
+    gl.uniform2f(program.at('pageSize'), page.width, page.height);
+    gl.uniform1f(program.at('scale'), scale);
+    gl.uniform1f(program.at('period'), paperPeriod);
+    gl.uniform2f(program.at('origin'), origin.x * cell, origin.y * cell);
+    gl.uniform3fv(program.at('desk'), deskColor);
+    gl.uniform1f(program.at('relief'), 0.135 * tuning.relief);
+    gl.uniform1f(program.at('wetShows'), aids ? tuning.wetShows : 0);
+    gl.uniform1i(program.at('wetMap'), aids && wetMap ? 1 : 0);
+    gl.uniform1f(program.at('cell'), cell);
+    drawRects(parts);
+  }
+
+  /** `area` is in page units around its middle. Gives the picture when all of it was read. */
+  function exportImage({
+    longEdge,
+    area = { x: 0, y: 0, width: page.width, height: page.height },
+  }: Parameters<WatercolorEngine['exportImage']>[0] = {}): Promise<Picture> {
+    const long = Math.max(area.width, area.height);
+    const scale = Math.min(longEdge ?? long * finishedDetail, largestPicture) / long;
+    const size = { width: Math.round(area.width * scale), height: Math.round(area.height * scale) };
+    const drawSquare = (target: WebGLFramebuffer, { x, y, width, height }: Square) => {
+      const middle = {
+        x: area.x + (x + width / 2 - size.width / 2) / scale,
+        y: area.y + (y + height / 2 - size.height / 2) / scale,
+      };
+      into(target, width, height);
+      drawPainting(width, height, middle, scale, false, [{ x: 0, y: 0, width, height }]);
+      handOver('picture');
+    };
+    return new Promise((resolve, reject) => {
+      const fail = () => {
+        noPictures = noPictures.filter((tell) => tell !== fail);
+        reject(new Error(noPictureMessage));
+      };
+      if (!running) return fail();
+      noPictures.push(fail);
+      whenAwake(() => {
+        const sheet = document.createElement('canvas');
+        Object.assign(sheet, size);
+        // Kept off the graphics chip, which has enough to do.
+        const paper = sheet.getContext('2d', { alpha: false, willReadFrequently: true });
+        if (!paper) return fail();
+        const step = steps;
+        loading = (function* () {
+          try {
+            const put = (pixels: Uint8ClampedArray<ArrayBuffer>, { x, y, width, height }: Square) =>
+              paper.putImageData(new ImageData(pixels, width, height), x, y);
+            yield* takePicture(gl, size, drawSquare, put, handOver);
+          } catch {
+            fail();
+            return 0;
+          }
+          noPictures = noPictures.filter((tell) => tell !== fail);
+          sheet.toBlob(
+            (file) => {
+              sheet.width = 0; // gives its memory back at once
+              if (file) resolve({ file, ...size, step });
+              else fail();
+            },
+            'image/jpeg',
+            0.95,
+          );
+          return 0;
+        })();
+        schedule();
+      });
+      schedule();
+    });
   }
 
   function onFrame(time: number) {
@@ -936,11 +1020,15 @@ export function createEngine({
     }
   }
 
+  function lost() {
+    running = false;
+    noPictures.forEach((tell) => tell());
+    onProblem?.(lostMessage);
+  }
+
   const onLost = (event: Event) => {
     event.preventDefault();
-    if (!running) return;
-    running = false;
-    onProblem?.(lostMessage);
+    if (running) lost();
   };
 
   /** Does it now, or as soon as the engine may use the graphics again. */
@@ -987,7 +1075,10 @@ export function createEngine({
     }
   }
 
-  /** Everything that changes the painting goes through here, so it can be done again. */
+  /**
+   * Everything that changes the painting goes through here, so it can be done again. Points
+   * of the Pencil must be `storable` by now.
+   */
   function act(deed: Deed) {
     copyTo?.did({ ...deed, step: steps });
     perform(deed);
@@ -996,11 +1087,7 @@ export function createEngine({
   /** Back in front and calm. One drawing of the page comes first, alone. */
   function carryOn() {
     if (!running) return;
-    if (gl.isContextLost()) {
-      running = false;
-      onProblem?.(lostMessage);
-      return;
-    }
+    if (gl.isContextLost()) return lost();
     resting = false;
     returning = true;
     lastFrame = 0;
@@ -1109,10 +1196,12 @@ export function createEngine({
       refresh();
     },
 
-    load(saved) {
+    load(saved, watch) {
       const from = { columns: Math.ceil(saved.size.width / cell), rows: Math.ceil(saved.size.height / cell) };
       if (saved.state) takeOver(saved.state, from);
       loading = putBack(saved, from);
+      plain = !watch;
+      watcher = watch ?? null;
       const over = new Promise<number>((resolve, reject) => (whenLoaded = { resolve, reject }));
       if (!resting) draw(null);
       if (auto) schedule();
@@ -1144,11 +1233,11 @@ export function createEngine({
       if (!running) return;
       whenAwake(() => {
         if (waiting.length > 0) takeStep(); // of the stroke before
-        act({ kind: 'begin', brush, first, moment: moments + 1 });
+        act({ kind: 'begin', brush, first: storable(first), moment: moments + 1, at: Date.now() });
       });
     },
     addSamples(samples) {
-      whenAwake(() => stroke && act({ kind: 'add', samples }));
+      whenAwake(() => stroke && act({ kind: 'add', samples: samples.map(storable) }));
     },
     endStroke() {
       whenAwake(() => stroke && act({ kind: 'end' }));
@@ -1190,6 +1279,7 @@ export function createEngine({
       wetMap = on;
       refresh();
     },
+    exportImage,
 
     loseGraphics() {
       gl.getExtension('WEBGL_lose_context')?.loseContext();
@@ -1199,6 +1289,7 @@ export function createEngine({
 
     advance(count) {
       if (!running) return;
+      if (loading) return goOnLoading(); // as in a frame
       for (let i = 0; i < count; i += 1) takeStep();
       draw(null);
       if (copyOn()) gl.flush();
@@ -1245,11 +1336,7 @@ export function createEngine({
     wake() {
       if (!running || !resting) return;
       // Safari does not always say that it took the graphics away.
-      if (gl.isContextLost()) {
-        running = false;
-        onProblem?.(lostMessage);
-        return;
-      }
+      if (gl.isContextLost()) return lost();
       clearTimeout(returnTimer);
       returnTimer = setTimeout(carryOn, calmAfterReturn);
     },
@@ -1259,6 +1346,9 @@ export function createEngine({
       held = [];
       const wasRunning = running;
       running = false;
+      noPictures.forEach((tell) => tell());
+      whenLoaded?.reject(new Error('Stopped before the painting was back.'));
+      whenLoaded = null;
       cancelAnimationFrame(frame);
       canvas?.removeEventListener('webglcontextlost', onLost);
       if (wasRunning && !gl.isContextLost()) {
