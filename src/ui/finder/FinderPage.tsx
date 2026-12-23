@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createEngine, GraphicsProblem } from '../../engine';
 import { platform } from '../../platform';
 import { drawingRatio, page } from '../lab/drawingSize';
-import { fresh, parse, plan, record, report, type Progress } from './plan';
+import { parse, plan, record, report, startAt, type Progress } from './plan';
 
 const key = 'field-book.crash-finder';
 /** Says that this page was loaded by the finder itself, right after a good stroke. */
@@ -71,6 +71,7 @@ async function firstStroke(canvas: HTMLCanvasElement, at: number, turn: number):
 export function FinderPage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [progress, setProgress] = useState(() => parse(platform.storage.read(key)));
+  const [found] = useState(() => platform.storage.read(key) !== null);
   const [stop, setStop] = useState<'crash' | 'refused' | 'failed' | null>(null);
   const [turn, setTurn] = useState(0);
   const [message, setMessage] = useState('');
@@ -135,8 +136,14 @@ export function FinderPage() {
   }, [turn, progress.running, stop]);
 
   const copy = async () => {
-    const text = report(progress, platform.describe());
+    const text = report(progress, platform.describe(), found);
     setMessage((await platform.copyText(text)) ? 'Copied. Paste it to Claude.' : 'Press and hold the list to copy it.');
+  };
+
+  /** Loads the page again, so a stroke that is still being made cannot disturb the next part. */
+  const pause = () => {
+    save({ ...progress, running: false });
+    platform.reload();
   };
 
   const now = plan[progress.at];
@@ -152,8 +159,9 @@ export function FinderPage() {
           </p>
         ) : stop === 'crash' ? (
           <p>
-            <b>It caught a crash. That is good news.</b> Close Field Book fully in the app switcher,
-            open it again and tap Open the crash finder. It goes on by itself.
+            <b>It caught a crash. That is good news.</b> First tap Copy results and paste them to
+            Claude. Then close Field Book fully and open the crash finder again.{' '}
+            <b>If it does not go on by itself, tap Part {progress.at + 1}.</b>
           </p>
         ) : stop === 'refused' ? (
           <p>
@@ -174,16 +182,30 @@ export function FinderPage() {
           </p>
         ) : (
           <p>
-            It paints first strokes by itself to find out what makes the phone take the graphics
-            away. About two minutes for each part, seven parts at most. A crash here is useful.
+            It paints first strokes by itself to find what makes the phone take the graphics away.
+            Tap the part to start with. Each takes about two minutes, then the next one follows.
           </p>
         )}
-        <pre>{report(progress, '').split('\n').slice(2).join('\n')}</pre>
+        <pre>{report(progress, '', found).split('\n').slice(2).join('\n')}</pre>
         {message && <p>{message}</p>}
+        {!progress.running && !stop && (
+          <div className="lab-actions four">
+            {plan.map(({ name }, i) => (
+              <button
+                key={name}
+                className="pill main"
+                aria-label={`Part ${i + 1}: ${name}`}
+                onClick={() => keep(startAt(progress, i))}
+              >
+                Part {i + 1}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="lab-actions">
-          {!progress.running && !stop && (
-            <button className="pill main" onClick={() => keep({ ...fresh(), running: true })}>
-              {finished ? 'Start over' : 'Start'}
+          {progress.running && !stop && (
+            <button className="pill light" onClick={pause}>
+              Stop
             </button>
           )}
           <button className="pill light" onClick={copy}>

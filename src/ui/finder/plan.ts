@@ -33,6 +33,12 @@ export const fresh = (): Progress => ({
   results: plan.map(() => ({ good: 0, crash: null })),
 });
 
+/** Runs one part anew, then goes on to the next. Other results stay. */
+export function startAt(progress: Progress, at: number): Progress {
+  const results = progress.results.map((result, i) => (i === at ? { good: 0, crash: null } : result));
+  return { running: true, at, results };
+}
+
 export function parse(text: string | null): Progress {
   try {
     const value = JSON.parse(text ?? '') as Progress;
@@ -57,10 +63,12 @@ export function record(progress: Progress, crash: string | null): Progress {
   return { running: next < plan.length, at: next, results };
 }
 
-export function report(progress: Progress, device: string): string {
+/** `found` says whether results from before were there when the page opened. */
+export function report(progress: Progress, device: string, found: boolean): string {
   return [
-    'FIELD BOOK CRASH FINDER 1',
+    'FIELD BOOK CRASH FINDER 2',
     `Device: ${device}`,
+    `Earlier results when opened: ${found ? 'found' : 'none'}`,
     ...plan.map(({ name, tries }, i) => {
       const { good, crash } = progress.results[i]!;
       if (crash !== null) return `${name}: CRASHED on try ${good + 1} (${crash})`;

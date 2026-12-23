@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fresh, parse, plan, record, report, type Progress } from '../src/ui/finder/plan';
+import { fresh, parse, plan, record, report, startAt, type Progress } from '../src/ui/finder/plan';
 
 const start = (): Progress => ({ ...fresh(), running: true });
 const good = (progress: Progress, times: number) => {
@@ -13,7 +13,7 @@ describe('the crash finder', () => {
     const next = record(good(start(), 6), 'brush 8');
     expect(next).toMatchObject({ running: true, at: 1 });
     expect(next.results[0]).toEqual({ good: 6, crash: 'brush 8' });
-    expect(report(next, 'Duo')).toContain('As it is now: CRASHED on try 7 (brush 8)');
+    expect(report(next, 'Duo', true)).toContain('As it is now: CRASHED on try 7 (brush 8)');
   });
 
   it('stops when the engine as it is never crashes', () => {
@@ -25,7 +25,7 @@ describe('the crash finder', () => {
     let next = record(start(), 'x');
     for (const { tries } of plan.slice(1)) next = good(next, tries);
     expect(next).toMatchObject({ running: false, at: plan.length });
-    expect(report(next, '')).toContain('Small sheet: 25 of 25 fine');
+    expect(report(next, '', false)).toContain('Small sheet: 25 of 25 fine');
   });
 
   it('remembers across a crash, and starts over from damaged notes', () => {
@@ -33,5 +33,13 @@ describe('the crash finder', () => {
     expect(parse(JSON.stringify(next))).toEqual(next);
     expect(parse('{')).toEqual(fresh());
     expect(parse(null)).toEqual(fresh());
+  });
+
+  it('starts at any part and keeps the other results', () => {
+    const next = startAt(record(good(start(), 4), 'x'), 3);
+    expect(next).toMatchObject({ running: true, at: 3 });
+    expect(next.results[0]).toEqual({ good: 4, crash: 'x' });
+    expect(record(next, 'y')).toMatchObject({ running: true, at: 4 });
+    expect(startAt(next, 0).results[0]).toEqual({ good: 0, crash: null });
   });
 });
