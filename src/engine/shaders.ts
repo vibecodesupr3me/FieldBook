@@ -283,25 +283,6 @@ export function stepFragment(first: number, end: number): string {
   ).replace('RESULTS', used.map((value, i) => `result${i} = ${value};`).join('\n  '));
 }
 
-/** Only for the crash finder: for each tile, is there water, dampness, or dry paint. */
-export const summaryFragment = `${head}
-uniform sampler2D W, D0, D1, D2;
-uniform int tile;
-out vec4 result;
-void main() {
-  ivec2 start = ivec2(gl_FragCoord.xy) * tile, size = textureSize(W, 0);
-  vec4 most = vec4(0.0);
-  for (int y = 0; y < tile; y++) for (int x = 0; x < tile; x++) {
-    ivec2 c = start + ivec2(x, y);
-    if (c.x >= size.x || c.y >= size.y) continue;
-    vec4 w = texelFetch(W, c, 0);
-    float finished = 0.0;
-    if (w.y <= 0.0) finished = dot(texelFetch(D0, c, 0) + texelFetch(D1, c, 0) + texelFetch(D2, c, 0), vec4(1.0));
-    most = max(most, vec4(w.x, max(w.y, w.z), finished, 1.0));
-  }
-  result = vec4(greaterThan(most, vec4(0.0)));
-}`;
-
 /** Adds dry paint in one block to the finished picture. */
 export const finishFragment = `${head}
 uniform sampler2D W, D0, D1, D2, paper;

@@ -85,7 +85,7 @@ interface WatercolorEngine {
 }
 ```
 
-`createEngine({ onProblem, trial })` reports trouble in plain words, such as the phone taking back its graphics memory. `trial` is only for the crash finder. `setTuning`, `rest`, `wake`, `advance`, `workReport` and `inspect` exist for `/lab` and the tests.
+`createEngine({ onProblem })` reports trouble in plain words, such as the phone taking back its graphics memory. `setTuning`, `rest`, `wake`, `advance`, `workReport` and `inspect` exist for `/lab` and the tests.
 
 The mixing area on screens 10 and 11 is a second, small engine on its own canvas, using the same code.
 

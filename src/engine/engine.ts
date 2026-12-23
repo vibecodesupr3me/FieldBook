@@ -11,7 +11,6 @@ import type {
   EngineOptions,
   PaperKind,
   PenSample,
-  Trial,
   Tuning,
   WatercolorEngine,
   WetSummary,
@@ -26,7 +25,6 @@ const paperPixels = 1024;
 const finishedDetail = 3; // pixels per unit of the finished picture; the Duo shows about 2.8
 const slots = 12;
 const rimEdge = 50; // how much faster the rim dries when the edge is at its strongest
-const tryEvery = 30; // steps between what the crash finder tries
 
 const paperWeights: Record<PaperKind, [number, number, number, number]> = {
   smooth: [0.3, 0.5, 0.6, 1],
@@ -51,7 +49,7 @@ interface Set {
 type Graphics = ReturnType<typeof setUp>;
 
 /** Everything that lives on the graphics chip for one page. */
-function setUp(gl: WebGL2RenderingContext, columns: number, rows: number, trial?: Trial) {
+function setUp(gl: WebGL2RenderingContext, columns: number, rows: number) {
   const half = gl.RGBA16F;
   const vertex = shaders.rectVertex;
   // Seven textures change in each step. Few chips can fill only four at once.
@@ -84,13 +82,6 @@ function setUp(gl: WebGL2RenderingContext, columns: number, rows: number, trial?
       gl.LINEAR,
     ),
     scratch: makePicture(half, blockPixels, blockPixels, gl.NEAREST),
-    addUp:
-      trial === 'addUp'
-        ? {
-            ...makePicture(gl.RGBA8, Math.ceil(columns / tile), Math.ceil(rows / tile), gl.NEAREST),
-            program: makeProgram(gl, vertex, shaders.summaryFragment),
-          }
-        : null,
     programs: {
       paper: makeProgram(gl, vertex, shaders.paperFragment),
       blank: makeProgram(gl, vertex, shaders.blankFragment),
@@ -130,7 +121,6 @@ const overlap = (a: Rect, width: number, height: number): Rect | null => {
 export function createEngine({
   auto = true,
   onProblem,
-  trial,
 }: EngineOptions = {}): WatercolorEngine {
   let gl!: WebGL2RenderingContext;
   let g!: Graphics;
@@ -147,7 +137,7 @@ export function createEngine({
   let rectShape: WebGLVertexArrayObject;
   let brushShape: WebGLVertexArrayObject;
 
-  const tuning: Tuning = { edge: 0.5, grain: 1, relief: 1, tiltWidth: 1, drySpeed: 1100 };
+  const tuning: Tuning = { edge: 0.5, grain: 1, relief: 0.5, tiltWidth: 1, drySpeed: 1100 };
   let dryingSpeed = 1;
   let view = { x: 0, y: 0, zoom: 1 };
   let pixelRatio = 1;
@@ -260,24 +250,6 @@ export function createEngine({
         Math.floor((i % across) / perBlock);
       if (!toFinish.includes(index)) toFinish.push(index);
     }
-  }
-
-  /** Only for the crash finder. */
-  function tryAgain() {
-    if (trial === 'addUp') {
-      const { target, program } = g.addUp!;
-      into(target, across, down);
-      program.use();
-      const t = g.sets[current]!.textures;
-      textures(program, { W: t[0]!, D0: t[4]!, D1: t[5]!, D2: t[6]! });
-      gl.uniform1i(program.at('tile'), tile);
-      gl.uniform2f(program.at('size'), across, down);
-      drawRects([{ x: 0, y: 0, width: across, height: down }]);
-    } else {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, g.sets[current]!.water);
-      gl.readPixels(0, 0, 64, 64, gl.RGBA, gl.FLOAT, new Float32Array(64 * 64 * 4));
-    }
-    handOver(trial!);
   }
 
   // --- One step of paint time ---
@@ -468,7 +440,6 @@ export function createEngine({
     `${Math.round(rects.reduce((sum, r) => sum + r.width * r.height, 0) / 1000)}k`;
 
   function takeStep() {
-    if (trial && steps % tryEvery === 0) tryAgain();
     if (waiting.length > 0) recorder.note(`${lifting ? 'lift' : 'brush'} ${waiting.length}`);
     layBrush();
     const rects = wetRects();
@@ -714,7 +685,7 @@ export function createEngine({
       rows = Math.ceil(height / cell);
       across = Math.ceil(columns / tile);
       down = Math.ceil(rows / tile);
-      g = setUp(gl, columns, rows, trial);
+      g = setUp(gl, columns, rows);
 
       const attribute = (place: number, size: number, stride: number, offset: number) => {
         gl.enableVertexAttribArray(place);
@@ -855,11 +826,10 @@ export function createEngine({
         // Give the memory back at once, so the next sheet does not need it twice.
         gl.finish();
         recorder.settled();
-        const { sets, before, now, finished, scratch, addUp } = g;
+        const { sets, before, now, finished, scratch } = g;
         for (const texture of [
           ...sets.flatMap((set) => set.textures),
           ...[before, now, finished, scratch].map((picture) => picture.texture),
-          ...(addUp ? [addUp.texture] : []),
           paperTexture,
         ]) {
           gl.deleteTexture(texture);

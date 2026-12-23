@@ -57,17 +57,7 @@ export interface Amounts {
   valid: boolean;
 }
 
-/**
- * What the engine no longer does because it lost the graphics on the Duo, split in
- * two to find which half is at fault. Every half second of painting:
- * - addUp: the chip adds up what is wet in each tile, and nobody reads it
- * - readBack: a small piece of the paint is read back, as saving will need
- */
-export type Trial = 'addUp' | 'readBack';
-
 export interface EngineOptions {
-  /** Only for the crash finder. */
-  trial?: Trial;
   /** False when a test moves time forward itself, with `advance`. */
   auto?: boolean;
   /** Something the person must be told, in plain words. */

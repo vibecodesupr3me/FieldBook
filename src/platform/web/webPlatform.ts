@@ -122,16 +122,6 @@ export const webPlatform: Platform = {
     },
   },
 
-  reload: () => window.location.reload(),
-
-  async keepAwake() {
-    try {
-      await navigator.wakeLock.request('screen');
-    } catch {
-      // Not allowed or not supported: the person can touch the screen instead.
-    }
-  },
-
   async copyText(text) {
     try {
       await navigator.clipboard.writeText(text);
