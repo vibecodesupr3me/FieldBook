@@ -117,6 +117,7 @@ Record every stroke with its samples, brush and timing, plus a small picture at 
 - Drying is about 60 seconds for a full wash (owner's choice). Paint time stops while the app is closed.
 - The tests run the engine in Chrome with software graphics (`tests/engine.browser.test.ts`).
 - The wet map's bands follow what paint does there: color runs above a quarter of a normal coat of water, edges go soft down to half damp, and below that new strokes stay crisp.
+- Wet bare paper is drawn darker and cooler, by the water on it and by its dampness, so it stays in sight as long as new paint would still run there. Under paint this shows less, so colors look as chosen.
 - Lift takes most of the floating paint, some of the settled paint (less of a staining one), and thins dry paint without changing its hue.
 - The owner's target for paint is a photo of a real wash: nearly smooth bare paper, fine uneven flecks in the paint, thin ragged dark rims, and wet colors that creep into each other like clouds. The photo is not in the repository, because its rights are not known.
 - The paint's grain is its own fine pattern in the paper texture, apart from the real bumps that the dry brush uses. On Rough the real bumps made dry washes fall into two flat tones, which the owner saw as noise. Light and shadow show more in paint than on bare paper.

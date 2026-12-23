@@ -55,6 +55,8 @@ The paint should behave like watercolor: it flows, blooms, dries, and layers. Th
 - Version 16 again, longer: the graphics were lost once, 1.0 second after returning from another app with a wet wash, phone closed (466 x 678 at 2.99). The work handed over right after the return never finished. The app had been away 17 seconds, as in the loss of an earlier version. A return after 7 minutes in the same test was fine.
 - Same test, page upright (669 x 869): whole page wet 60 frames a second, but painting on Rough 45, slowest frame 34 ms. Why is **not known**; earlier tests painted at 60.
 - Owner on Rough in version 16: grain "still too strong for sure". Version 17 was not merged yet, so its softer grain is still untested. How far wet colors run is "fine for now", also said about version 16.
+- Version 18, page upright (669 x 869): painting and whole page wet both 60 frames a second, slowest frames 89 and 19 ms. So the uneven creeping of version 17 fits. One return with wet paint, after 13 seconds, was fine.
+- Owner on version 18: Cold with touching wet colors "looks way better", with "Paper shows in the paint" at 34%. Wet paper should be "slightly more noticeable": it was lost from sight after two or three strokes of water. Version 19 shows it until it is dry.
 
 ### What happens when the phone opens or closes
 

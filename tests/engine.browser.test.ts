@@ -162,6 +162,39 @@ describe('the engine in a browser', () => {
     await page.close();
   }, 60_000);
 
+  it('keeps clean water in sight until the paper is dry', async () => {
+    const page = await openEngine();
+    const result = await page.evaluate(async () => {
+      const { engine } = window;
+      const paper = window.picture();
+      // How much darker the middle is than dry paper, out of 765.
+      const tone = async (picture: string) => {
+        const image = new Image();
+        image.src = picture;
+        await image.decode();
+        const context = document.createElement('canvas').getContext('2d')!;
+        context.drawImage(image, 0, 0);
+        const { data } = context.getImageData(70, 54, 20, 20);
+        return data.reduce((sum, value, i) => sum + (i % 4 < 3 ? value : 0), 0) / 400;
+      };
+      const dry = await tone(paper);
+      const look = async () => dry - (await tone(window.picture()));
+      window.stroke('', [-40, 0], [40, 0]);
+      engine.advance(120);
+      const fresh = await look();
+      engine.setDryingSpeed(4);
+      engine.advance(420); // 28 seconds of drying: hardly any water left, still damp
+      const later = await look();
+      const wet = engine.wetness().anyWet;
+      engine.advance(500);
+      return { fresh, later, wet, back: window.picture() === paper };
+    });
+    expect(result.fresh).toBeGreaterThan(25);
+    expect(result.later).toBeGreaterThan(8);
+    expect(result).toMatchObject({ wet: true, back: true });
+    await page.close();
+  }, 60_000);
+
   it('shows the wet map without touching the painting', async () => {
     const page = await openEngine();
     const same = await page.evaluate(() => {

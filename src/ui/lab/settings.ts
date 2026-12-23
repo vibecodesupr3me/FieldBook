@@ -11,6 +11,7 @@ export interface Settings {
   edge: number;
   grain: number;
   relief: number;
+  wetShows: number;
   tiltWidth: number;
   drySpeed: number;
 }
@@ -33,7 +34,8 @@ export const sliders: readonly Slider[] = [
   { key: 'drying', label: 'A wash dries in', min: 10, max: 180, start: 60, show: (v) => `${v} s` },
   { key: 'edge', label: 'Dark edges', min: 0, max: 100, start: 50, show: percent },
   { key: 'relief', label: 'Paper texture', min: 0, max: 250, start: 50, show: percent },
-  { key: 'grain', label: 'Paper shows in the paint', min: 0, max: 250, start: 100, show: percent },
+  { key: 'grain', label: 'Paper shows in the paint', min: 0, max: 250, start: 34, show: percent },
+  { key: 'wetShows', label: 'Wet paper shows', min: 0, max: 250, start: 100, show: percent },
   { key: 'tiltWidth', label: 'Tilt widens the brush', min: 0, max: 100, start: 100, show: percent },
   { key: 'drySpeed', label: 'Goes dry above this speed', min: 300, max: 3000, start: 1100, show: String },
 ];
@@ -48,7 +50,7 @@ const frames = (summary: FrameSummary | null) =>
     : 'not measured';
 
 /** Raise this with every change that goes to the phone, so reports can be told apart. */
-export const labVersion = 'Round 2, version 18';
+export const labVersion = 'Round 2, version 19';
 
 export function buildLabReport(
   device: string,
