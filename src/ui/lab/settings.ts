@@ -50,7 +50,7 @@ const frames = (summary: FrameSummary | null) =>
     : 'not measured';
 
 /** Raise this with every change that goes to the phone, so reports can be told apart. */
-export const labVersion = 'Round 2, version 20';
+export const labVersion = 'Round 3, version 21';
 
 export function buildLabReport(
   device: string,
@@ -59,6 +59,8 @@ export function buildLabReport(
   paper: PaperKind,
   painting: FrameSummary | null,
   speed: SpeedResult | null,
+  reading: FrameSummary | null,
+  copying: string[],
   log: string[],
 ): string {
   return [
@@ -68,6 +70,8 @@ export function buildLabReport(
     `Usable size: ${screen.viewport.width} x ${screen.viewport.height}, pixel ratio ${screen.pixelRatio}`,
     `While painting: ${frames(painting)}`,
     `Whole page wet: ${frames(speed?.wholePageWet ?? null)}`,
+    `While copying: ${frames(reading)}`,
+    ...copying.map((line) => `Copies: ${line}`),
     `Paper: ${paper}`,
     ...sliders.map(({ key, label, show }) => `${label}: ${show(settings[key])}`),
     'Log:',

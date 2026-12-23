@@ -13,8 +13,10 @@ import { demos, makeHand, type Demo } from './demos';
 import { FrameMeter } from './frameMeter';
 import { drawingRatio, page } from './drawingSize';
 import { LabLog } from './labLog';
+import { Keeper, lookAtLast } from '../keeper';
 import { settle } from '../settle';
 import { connectInput } from './paintInput';
+import { copyOneSheet, sheets } from './savingTest';
 import { buildLabReport, labVersion, sliders, startSettings } from './settings';
 import { runSpeedTest, type SpeedResult } from './speedTest';
 
@@ -35,6 +37,8 @@ const papers: [PaperKind, string][] = [
 const asking = 'Waiting for the phone to lend its graphics. This can take ten seconds.';
 const patience = [100, 100, 1500, 1500, 3000];
 const log = new LabLog(platform.storage);
+/** The copy from before the app was closed. Looked at once, before anything replaces it. */
+const lastCopy = lookAtLast(platform.files);
 const swatches = import.meta.glob<string>('../../../design/assets/swatch-*.webp', {
   eager: true,
   import: 'default',
@@ -66,6 +70,9 @@ export function LabPage() {
   const [status, setStatus] = useState('Dry');
   const [speed, setSpeed] = useState<SpeedResult | null>(null);
   const meter = useRef(new FrameMeter());
+  const copyMeter = useRef(new FrameMeter()); // between strokes, while a copy is made
+  const keeperRef = useRef<Keeper | null>(null);
+  const lost = useRef(false);
 
   const usesPaint = tool === 'brush' || tool === 'spatter';
   const brush = useRef<BrushState | null>(null);
@@ -115,18 +122,38 @@ export function LabPage() {
   );
 
   useEffect(() => {
+    void platform.files.protect().then((sure) => log.add(`storage ${sure ? 'protected' : 'not protected'}`));
+    void lastCopy.then((found) => {
+      if (!found) return log.add('no copy from before');
+      const { time, pieces, bad } = found;
+      const at = new Date(time).toTimeString().slice(0, 8);
+      log.add(`copy of ${at}: ${pieces} pieces, ${bad} bad`);
+      setMessage(
+        bad === 0
+          ? `Test: the copy from ${at} is still whole (${pieces} pieces). The painting itself does not come back yet.`
+          : `Test: the copy from ${at} is damaged, ${bad} of ${pieces} pieces. Please copy the results.`,
+      );
+    });
+  }, []);
+
+  useEffect(() => {
     const canvas = canvasRef.current!;
+    const keeper = new Keeper(platform.files, lastCopy);
+    keeperRef.current = keeper;
+    lost.current = false;
     let gone = false;
     let strokes = 0;
     let cameBack = 0;
     let strokeTime = 0;
     const engine = createEngine({
+      copyTo: keeper,
       onProblem: (message) => {
         gone = true;
+        lost.current = true;
         const now = performance.now();
         const ago = (when: number) => (when ? `${((now - when) / 1000).toFixed(1)} s` : 'never');
         log.add(
-          `lost during ${doing.current}; back in front ${ago(cameBack)} ago, new sheet ${ago(sheetTime.current)} ago, stroke ${strokes} began ${ago(strokeTime)} ago`,
+          `lost during ${doing.current}; back in front ${ago(cameBack)} ago, new sheet ${ago(sheetTime.current)} ago, stroke ${strokes} began ${ago(strokeTime)} ago; ${keeper.progress()}`,
         );
         for (const line of engine.workReport()) log.add(`  ${line}`);
         setProblem({ message, detail: 'context lost while in use' });
@@ -221,18 +248,21 @@ export function LabPage() {
 
     const watch = (time: number) => {
       if (painting) meter.current.frame(time);
+      if (!painting && keeper.busy && platform.isInFront()) copyMeter.current.frame(time);
+      else copyMeter.current.pause();
       frame = requestAnimationFrame(watch);
     };
     frame = requestAnimationFrame(watch);
     const timer = setInterval(() => {
       if (!engineRef.current) return;
       const { anyWet, secondsUntilDry } = engine.wetness();
-      setStatus(anyWet ? `Wet, about ${Math.max(1, Math.ceil(secondsUntilDry))} s` : 'Dry');
+      const wet = anyWet ? `Wet, about ${Math.max(1, Math.ceil(secondsUntilDry))} s` : 'Dry';
+      setStatus(`${wet}. Test copies: ${keeper.copies}.`);
     }, 500);
     const diary = setInterval(() => {
       if (!engineRef.current || gone || !platform.isInFront()) return;
       const seconds = Math.round((performance.now() - started) / 1000);
-      log.still(`${doing.current}, ${seconds} s, ${strokes} strokes, ${engine.wetness().anyWet ? 'wet' : 'dry'}`);
+      log.still(`${doing.current}, ${seconds} s, ${strokes} strokes, ${engine.wetness().anyWet ? 'wet' : 'dry'}, ${keeper.progress()}`);
     }, 2000);
     return () => {
       left = true;
@@ -281,6 +311,30 @@ export function LabPage() {
     );
   };
 
+  const testSaving = async () => {
+    if (!engineRef.current) return;
+    setBusy(true);
+    setMore(false);
+    toggleWetMap(false);
+    let good = 0;
+    let slowest = 0;
+    for (let i = 1; i <= sheets; i += 1) {
+      setMessage(`Saving test, sheet ${i} of ${sheets}. Leave it alone, it takes about three minutes.`);
+      doing.current = `saving test, sheet ${i}`;
+      const engine = await freshSheet();
+      const start = performance.now();
+      if (await copyOneSheet(engine, keeperRef.current!, page, () => lost.current)) good += 1;
+      if (lost.current) break;
+      slowest = Math.max(slowest, (performance.now() - start) / 1000);
+    }
+    const result = `Saving test: ${good} of ${sheets} sheets copied, slowest ${slowest.toFixed(1)} s`;
+    log.add(result);
+    doing.current = 'painting';
+    setBusy(false);
+    setMessage(`${result}. Now copy the results.`);
+    if (!lost.current) void freshSheet();
+  };
+
   const show = async (demo: Demo) => {
     if (!engineRef.current) return;
     setBusy(true);
@@ -307,6 +361,8 @@ export function LabPage() {
       paper,
       meter.current.summary(),
       speed,
+      copyMeter.current.summary(),
+      keeperRef.current?.report() ?? [],
       [...(engineRef.current?.workReport().map((line) => `now: ${line}`) ?? []), ...log.all()],
     );
     const copied = await platform.copyText(report);
@@ -385,11 +441,14 @@ export function LabPage() {
                   />
                 </label>
               ))}
-              <h2>Speed</h2>
-              <p>The speed test clears the page.</p>
-              <div className="lab-actions">
+              <h2>Tests</h2>
+              <p>Both tests clear the page. The saving test takes about three minutes.</p>
+              <div className="lab-actions two">
                 <button className="pill" onClick={test}>
                   Speed test
+                </button>
+                <button className="pill" onClick={testSaving}>
+                  Saving test
                 </button>
                 <button className="pill" onClick={copy}>
                   Copy results

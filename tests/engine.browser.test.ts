@@ -1,9 +1,8 @@
 // Runs the real engine in a real browser, with graphics done in software.
-import { existsSync } from 'node:fs';
-import { chromium, type Browser, type Page } from 'playwright-core';
-import { createServer, type ViteDevServer } from 'vite';
+import type { Page } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { WatercolorEngine } from '../src/engine';
+import { startBrowser } from './browser';
 
 declare global {
   interface Window {
@@ -14,32 +13,16 @@ declare global {
   }
 }
 
-const installed = '/opt/pw-browsers/chromium';
-let server: ViteDevServer;
-let browser: Browser;
+let browser: Awaited<ReturnType<typeof startBrowser>>;
 
 beforeAll(async () => {
-  server = await createServer({ server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
-  await server.listen();
-  browser = await chromium.launch({
-    ...(existsSync(installed) ? { executablePath: installed } : { channel: 'chrome' }),
-    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
-  });
+  browser = await startBrowser();
 }, 60_000);
 
-afterAll(async () => {
-  await browser?.close();
-  await server?.close();
-});
+afterAll(() => browser?.close());
 
 async function openEngine(drawBuffers?: number): Promise<Page> {
-  const page = await browser.newPage();
-  const { port } = server.httpServer!.address() as { port: number };
-  await page.goto(`http://127.0.0.1:${port}/FieldBook/index.html`);
-  // As text, because Vitest rewrites imports it can see.
-  await page.evaluate(
-    `import('/FieldBook/src/engine/index.ts').then((module) => { window.engineModule = module; })`,
-  );
+  const page = await browser.open('engineModule', 'engine/index.ts');
   await page.evaluate(async (limit) => {
     if (limit) {
       const proto = WebGL2RenderingContext.prototype;

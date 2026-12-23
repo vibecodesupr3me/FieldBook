@@ -35,11 +35,15 @@ New to coding. Explain decisions in plain language. Say exactly what to click or
 
 Update this section and the current phase at the end of every phase.
 
-**Current phase: 1 (the watercolor engine), in three rounds. Round 1 passed on the Duo (60 frames a second, "feels great", texture to refine). Round 2 is done (version 20): the look of paint is approved ("looks way better") and it held through every return from another app since version 18. The owner asked for round 3 to start, saving first.**
+**Current phase: 1 (the watercolor engine), in three rounds. Round 1 passed on the Duo (60 frames a second, "feels great", texture to refine). Round 2 is done (version 20): the look of paint is approved ("looks way better") and it held through every return from another app since version 18. Round 3 has started. Step 1 is saving, and its first half is ready for the Duo: version 21 reads the painting back and stores it, but does not bring it back yet.**
 
 - Round 1, speed and feel: `/lab` with paper, six paints, Brush, Water, drying, sliders and a speed test.
 - Round 2, real watercolor: all twelve paints, three papers, Lift, Spatter, seven named demos, wet map, "Dry it", and finer grain, smoother edges and stronger pools of color to match `design/assets/`.
-- Round 3, never lose anything: undo, save and load, export, recording, growing the page, pan and zoom, recovery when graphics memory is lost.
+- Round 3, never lose anything, in the owner's order, with a stop to test after each:
+  1. Saving, wet paint included. Version 21 only tests the reading and storing ("How copies for saving are made" in `docs/ENGINE.md`). If the Duo takes it well: write down the strokes and slider changes since the last copy with their step numbers, put the copy back, paint those strokes again, and do that by itself after a crash, a close or lost graphics.
+  2. Undo and redo, wet paint included, at least 20 steps.
+  3. Two fingers zoom and move the page, and the paper grows. Ask for a speed test.
+  4. Export a picture, and record the strokes for the replay.
 
 - Done: project setup, publishing, `/check`, and the first run on the Duo. Results are in `docs/BRIEF.md` under "Measured on the Duo".
 - Left to solve in Phase 2: after returning from another app, the open page sometimes loses 82 units at the top until the app is restarted. Folding, or turning the phone in the other app, did not set it off. See `docs/BRIEF.md`.
@@ -61,7 +65,7 @@ Decisions:
 
 Not decided. Ask the owner; the suggestions are only proposals.
 
-- Phase 1, round 3: the first round 2 engines lost Safari's graphics on the Duo (error 37442). **Solved in version 15**: having the chip add up which tiles are wet was the cause, and `src/engine/wetTiles.ts` replaced it. See the last points of `docs/ENGINE.md` before adding any drawing or reading back. Still open: returning from another app with a wet wash sometimes loses the graphics (once in an earlier version, once in version 16, most returns are fine). Version 18 returns gently; **not proven** to help: so far all returns with wet paint were fine, at least seven, after 5 to 33 seconds. Round 3 must save the painting before the app goes to the background and bring it back by itself, and check that a save survives a crash and a close. Saving has to read the painting back: small reads passed 20 of 20, a whole page is not tested, so read in small pieces and test that on the Duo first.
+- Phase 1, round 3: the first round 2 engines lost Safari's graphics on the Duo (error 37442). **Solved in version 15**: having the chip add up which tiles are wet was the cause, and `src/engine/wetTiles.ts` replaced it. See the last points of `docs/ENGINE.md` before adding any drawing or reading back. Still open: returning from another app with a wet wash sometimes loses the graphics (once in an earlier version, once in version 16, most returns are fine). Version 18 returns gently; **not proven** to help: so far all returns with wet paint were fine, at least seven, after 5 to 33 seconds. Round 3 must save the painting before the app goes to the background and bring it back by itself, and check that a save survives a crash and a close. Saving has to read the painting back: small reads passed 20 of 20. Version 21 reads whole pages in small pieces, more than any version before; the owner still has to test it.
 - Phase 1: is the grid fine enough? Seen very close, edges show small steps.
 - Phase 2: the closed page (678 tall) is slightly taller than the open screen (669). Suggested: add paper at the sides, keep the full height, pan to reach the last 9.
 - Phase 2: the clock and battery strip takes the right 84 units, where the designs put buttons (such as undo on 06 and 07, and the icons on 01). Closed screens have 382 units of width, not 466. Suggested: move the buttons left and let the paper run under the strip.

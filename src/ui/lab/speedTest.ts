@@ -9,15 +9,20 @@ export interface SpeedResult {
 const pause = (milliseconds: number) =>
   new Promise((resolve) => setTimeout(resolve, milliseconds));
 
-/** Floods the page, watches it run for six seconds, then clears it. */
-export async function runSpeedTest(engine: WatercolorEngine, page: Size): Promise<SpeedResult> {
+/** One stroke that wets the whole page. */
+export function flood(engine: WatercolorEngine, page: Size, paintIds: string[]) {
   const at = (x: number, y: number) => ({ x, y, tilt: 1, azimuth: 0, speed: 0, time: 0 });
   engine.beginStroke(
-    { tool: 'brush', size: page.height * 1.6, mix: [{ paintId: 'teal', amount: 1 }], water: 1, load: 0.4 },
+    { tool: 'brush', size: page.height * 1.6, mix: paintIds.map((paintId) => ({ paintId, amount: 1 })), water: 1, load: 0.4 },
     at(-page.width / 2, 0),
   );
   engine.addSamples([at(0, 0), at(page.width / 2, 0)]);
   engine.endStroke();
+}
+
+/** Floods the page, watches it run for six seconds, then clears it. */
+export async function runSpeedTest(engine: WatercolorEngine, page: Size): Promise<SpeedResult> {
+  flood(engine, page, ['teal']);
   await pause(500);
 
   const meter = new FrameMeter();

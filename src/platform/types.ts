@@ -60,6 +60,20 @@ export interface Platform {
     read(key: string): string | null;
     write(key: string, value: string): boolean;
   };
+  /**
+   * Room for large things, such as a painting. Stays after the app is closed.
+   * Any call can fail, for example when the phone is full.
+   */
+  files: {
+    /** Stores all of it or nothing. Null takes a file away. */
+    write(changes: ReadonlyMap<string, unknown>): Promise<void>;
+    /** Undefined when there is no such file. */
+    read(name: string): Promise<unknown>;
+    /** All names with this start. */
+    names(start: string): Promise<string[]>;
+    /** Asks that nothing here is ever cleared to make room. False when that is not promised. */
+    protect(): Promise<boolean>;
+  };
   /** Resolves to false when the browser refuses. */
   copyText(text: string): Promise<boolean>;
 }
