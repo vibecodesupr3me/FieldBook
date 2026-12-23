@@ -46,6 +46,7 @@ The paint should behave like watercolor: it flows, blooms, dries, and layers. Th
 - The Dark edges demo ran without a crash at its normal pace.
 - Switching apps: four switches kept the wet painting, one lost the graphics on return after 17 seconds away. Reopening the lab worked.
 - Owner: "I wish the paper had slightly more texture". Version 6 raises it and adds a slider.
+- Crash finder 6, automatic first strokes with version 15: new engine 40 of 40 fine; reading 64 x 64 cells back every half second 20 of 20 fine; adding up on the chip crashed on try 13, with the adding up unfinished for 27 ms.
 
 ### What happens when the phone opens or closes
 
