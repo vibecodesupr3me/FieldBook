@@ -53,6 +53,9 @@ export function LabPage() {
   const [problem, setProblem] = useState<{ message: string; detail: string } | null>(null);
   // Each try gets a new canvas, because one that was refused stays refused.
   const [sheet, setSheet] = useState(0);
+  // For the small print: what went wrong since the page opened, and during what.
+  const history = useRef<string[]>([]);
+  const doing = useRef('painting');
   const triesLeft = useRef([...patience]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('Dry');
@@ -94,7 +97,10 @@ export function LabPage() {
   useEffect(() => {
     const canvas = canvasRef.current!;
     const engine = createEngine({
-      onProblem: (message) => setProblem({ message, detail: 'context lost while in use' }),
+      onProblem: (message) => {
+        history.current.push(`lost during ${doing.current}`);
+        setProblem({ message, detail: 'context lost while in use' });
+      },
     });
     let retry: ReturnType<typeof setTimeout> | undefined;
     let left = false;
@@ -172,8 +178,10 @@ export function LabPage() {
     if (!engine) return;
     setBusy(true);
     toggleWetMap(false);
-    setMessage('Testing. Leave it alone for seven seconds.');
+    setMessage('Testing. Leave it alone for about ten seconds.');
+    doing.current = 'speed test';
     const result = await runSpeedTest(engine, page);
+    doing.current = 'painting';
     setSpeed(result);
     setBusy(false);
     setMessage(
@@ -192,7 +200,9 @@ export function LabPage() {
     // Beside the panel on the open phone, above it on the closed one.
     const wide = canvas.clientWidth >= 560;
     const middle = wide ? { x: canvas.clientWidth / 4 - 30, y: 0 } : { x: -40, y: -canvas.clientHeight / 2 + 150 };
+    doing.current = `demo ${demo.name}`;
     await demo.run(makeHand(engine, middle));
+    doing.current = 'painting';
     setBusy(false);
   };
 
@@ -219,11 +229,11 @@ export function LabPage() {
             Start again
           </button>
           <p>
-            If that does not help, close Field Book fully and open it again. If it still fails, send
+            If that does not help, the phone wants a fresh start: close Field Book fully and open it again. If it still fails, send
             Claude a picture of this.
           </p>
           <p>
-            <small>Round 2, second version. {problem.detail}</small>
+            <small>Round 2, third version. {[problem.detail, ...history.current].join('; ')}</small>
           </p>
         </div>
       )}

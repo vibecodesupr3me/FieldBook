@@ -4,8 +4,8 @@ import { FrameMeter, type FrameSummary } from './frameMeter';
 
 export interface SpeedResult {
   wholePageWet: FrameSummary | null;
-  /** The same, with four times the water work: how much room is left. */
-  fourTimes: FrameSummary | null;
+  /** Most steps of water the phone managed in one frame; painting needs one. */
+  stepsInOneFrame: number;
 }
 
 const pause = (milliseconds: number) =>
@@ -23,22 +23,17 @@ export async function runSpeedTest(engine: WatercolorEngine, page: Size): Promis
   engine.endStroke();
   await pause(500);
 
-  const watch = async (seconds: number, extraSteps: number) => {
-    const meter = new FrameMeter();
-    await new Promise<void>((resolve) => {
-      const start = performance.now();
-      const frame = (time: number) => {
-        meter.frame(time);
-        if (extraSteps) engine.advance(extraSteps);
-        if (time - start < seconds * 1000) requestAnimationFrame(frame);
-        else resolve();
-      };
-      requestAnimationFrame(frame);
-    });
-    return meter.summary();
-  };
-  const wholePageWet = await watch(4, 0);
-  const fourTimes = await watch(2, 3);
+  const meter = new FrameMeter();
+  await new Promise<void>((resolve) => {
+    const start = performance.now();
+    const frame = (time: number) => {
+      meter.frame(time);
+      if (time - start < 4000) requestAnimationFrame(frame);
+      else resolve();
+    };
+    requestAnimationFrame(frame);
+  });
+  const stepsInOneFrame = await engine.fastForward(400);
   engine.clear();
-  return { wholePageWet, fourTimes };
+  return { wholePageWet: meter.summary(), stepsInOneFrame };
 }

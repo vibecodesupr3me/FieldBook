@@ -177,4 +177,46 @@ describe('the engine in a browser', () => {
     expect(same).toEqual({ differs: true, back: true });
     await page.close();
   }, 60_000);
+
+  it('never hands a busy phone more work than it can finish', async () => {
+    const page = await openEngine();
+    const result = await page.evaluate(async () => {
+      const proto = WebGL2RenderingContext.prototype;
+      let passes = 0;
+      const drawn = proto.drawArraysInstanced;
+      proto.drawArraysInstanced = function (...args) {
+        passes += 1;
+        return drawn.apply(this, args);
+      };
+      const { createEngine } = window.engineModule;
+      const engine = createEngine();
+      await engine.start(document.createElement('canvas'), { width: 160, height: 128, paper: 'cold' });
+      engine.resize(160, 128, 1);
+      const at = { x: 0, y: 0, tilt: 1, azimuth: 0, speed: 0, time: 0 };
+      engine.beginStroke(
+        { tool: 'brush', size: 60, mix: [{ paintId: 'teal', amount: 1 }], water: 1, load: 1 },
+        at,
+      );
+      engine.endStroke();
+      const most = await engine.fastForward(60);
+      const wet = engine.wetness().anyWet;
+
+      // Now a phone that never reports being done.
+      const asked = proto.getSyncParameter;
+      proto.getSyncParameter = function (sync, name) {
+        return name === this.SYNC_STATUS ? this.UNSIGNALED : asked.call(this, sync, name);
+      };
+      void engine.fastForward(600);
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      passes = 0;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      engine.stop();
+      return { most, wet, passes };
+    });
+    expect(result.most).toBeGreaterThanOrEqual(1);
+    expect(result.most).toBeLessThanOrEqual(4);
+    expect(result.wet).toBe(true);
+    expect(result.passes).toBeLessThan(10);
+    await page.close();
+  }, 60_000);
 });
