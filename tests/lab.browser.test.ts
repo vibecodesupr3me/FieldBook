@@ -7,7 +7,7 @@ let browser: Awaited<ReturnType<typeof startBrowser>>;
 
 beforeAll(async () => {
   browser = await startBrowser();
-}, 60_000);
+});
 
 afterAll(() => browser?.close());
 
@@ -17,13 +17,13 @@ const until = (page: Page, text: string, place = '[role=status]') =>
   page.waitForFunction(
     ([where, what]) => document.querySelector(where!)?.textContent?.includes(what!),
     [place, text],
-    { timeout: 40_000 },
+    { timeout: 100_000 },
   );
 
 /** Waits until nothing moves any more, then gives the picture. */
 async function stillPicture(page: Page) {
   let last = '';
-  for (let i = 0; i < 40; i += 1) {
+  for (const start = Date.now(); Date.now() - start < 100_000; ) {
     const now = await picture(page);
     if (now === last) return now;
     last = now;
@@ -79,7 +79,7 @@ describe('the lab', () => {
     expect(await page.getByRole('button', { name: 'Rough' }).getAttribute('aria-pressed')).toBe('true');
     expect(errors).toEqual([]);
     await page.close();
-  }, 120_000);
+  });
 
   it('never paints a speed test on the painting, not even when the graphics are refused', async () => {
     const page = await browser.open('engineModule', 'engine/index.ts');
@@ -97,7 +97,7 @@ describe('the lab', () => {
     });
     await page.getByRole('button', { name: 'Speed test' }).click();
     const again = page.getByRole('button', { name: 'Bring my painting back' });
-    await again.waitFor({ timeout: 20_000 });
+    await again.waitFor({ timeout: 60_000 });
     await page.evaluate('lendAgain()');
     await again.click();
     await until(page, 'Dry. Saved', '.lab-status');
@@ -105,7 +105,7 @@ describe('the lab', () => {
     await until(page, 'Dry. Saved', '.lab-status');
     expect((await stillPicture(page)) === before).toBe(true);
     await page.close();
-  }, 60_000);
+  });
 
   it('offers new paper when the stored painting cannot be opened, and only after two taps', async () => {
     const page = await browser.open('engineModule', 'engine/index.ts');
@@ -140,7 +140,7 @@ describe('the lab', () => {
     await until(page, 'Dry. Saved', '.lab-status');
     expect(await page.locator('[role=alert]').count()).toBe(0);
     await page.close();
-  }, 60_000);
+  });
 
   it('asks before trying again when the graphics keep getting lost', async () => {
     const page = await browser.open('engineModule', 'engine/index.ts');
@@ -161,5 +161,5 @@ describe('the lab', () => {
     await page.getByRole('button', { name: 'Bring my painting back' }).click();
     await page.waitForFunction(() => !document.querySelector('[role=alert]'));
     await page.close();
-  }, 60_000);
+  });
 });

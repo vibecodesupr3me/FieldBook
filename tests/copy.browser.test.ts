@@ -15,7 +15,7 @@ let browser: Awaited<ReturnType<typeof startBrowser>>;
 
 beforeAll(async () => {
   browser = await startBrowser();
-}, 60_000);
+});
 
 afterAll(() => browser?.close());
 
@@ -180,7 +180,7 @@ describe('copying a painting', () => {
     // While anything is wet, never two copies within five seconds of paint time.
     expect(Math.min(...result.gaps)).toBeGreaterThanOrEqual(300);
     await page.close();
-  }, 120_000);
+  });
 
   it('reads nothing during a stroke, never more than one small piece a frame, and stops when dry', async () => {
     const page = await openPage();
@@ -213,7 +213,9 @@ describe('copying a painting', () => {
       engine.resize(160, 128, 1);
       engine.setDryingSpeed(12);
       const until = async (done: () => boolean) => {
-        for (let i = 0; i < 1500 && !done(); i += 1) await frame();
+        // By the clock, because a slow computer gets less paint time done in a frame.
+        const start = performance.now();
+        while (!done() && performance.now() - start < 100_000) await frame();
       };
       for (let i = 0; i < 4; i += 1) {
         const at = (x: number) => ({ x, y: i * 20 - 30, tilt: 0.7, azimuth: 0, speed: 200, time: 0 });
@@ -244,7 +246,7 @@ describe('copying a painting', () => {
     expect(result.most).toBeLessThanOrEqual(192 * 192 * 8);
     expect(result.calm).toBeGreaterThan(60);
     await page.close();
-  }, 120_000);
+  });
 
   it('does not change the picture', async () => {
     const page = await openPage();
@@ -279,7 +281,7 @@ describe('copying a painting', () => {
     expect(same.pieces).toBeGreaterThan(5);
     expect(same.same).toBe(true);
     await page.close();
-  }, 60_000);
+  });
 
   it('gives back the memory it uses', async () => {
     const page = await openPage();
@@ -307,7 +309,7 @@ describe('copying a painting', () => {
       const at = { x: 0, y: 0, tilt: 1, azimuth: 0, speed: 0, time: 0 };
       engine.beginStroke({ tool: 'brush', size: 60, mix: [{ paintId: 'teal', amount: 1 }], water: 1, load: 1 }, at);
       engine.endStroke();
-      for (let i = 0; i < 400 && pieces < 3; i += 1) {
+      for (const start = performance.now(); pieces < 3 && performance.now() - start < 60_000; ) {
         engine.advance(1);
         canvas.toDataURL(); // waits for the chip
         await new Promise((resolve) => setTimeout(resolve, 0));
@@ -318,7 +320,7 @@ describe('copying a painting', () => {
     expect(left).toMatchObject({ Texture: 0, Sync: 0 });
     expect(left.pieces).toBeGreaterThan(0);
     await page.close();
-  }, 60_000);
+  });
 });
 
 describe('the storage in a browser', () => {
@@ -360,7 +362,7 @@ describe('the storage in a browser', () => {
       missing: true,
     });
     await page.close();
-  }, 60_000);
+  });
 
   it('connects again when iOS has cut the connection', async () => {
     const page = await browser.open('filesModule', 'platform/web/files.ts');
@@ -379,5 +381,5 @@ describe('the storage in a browser', () => {
     });
     expect(back).toBe('after');
     await page.close();
-  }, 60_000);
+  });
 });

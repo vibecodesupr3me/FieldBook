@@ -11,6 +11,21 @@ permissions:
 
 jobs:
   test:
+    # The browser tests do graphics in software, which is slow. Each gets its own computer.
+    name: test ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: engine, files: tests/engine.browser.test.ts }
+          - { part: copying, files: tests/copy.browser.test.ts }
+          - { part: bringing back, files: tests/restore.browser.test.ts }
+          - { part: lab, files: tests/lab.browser.test.ts }
+          # Everything else, so a new test file can never be forgotten.
+          - part: other
+            files: >-
+              --exclude tests/engine.browser.test.ts --exclude tests/copy.browser.test.ts
+              --exclude tests/restore.browser.test.ts --exclude tests/lab.browser.test.ts
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -19,7 +34,17 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
+      - run: npm test -- ${{ matrix.files }}
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
       - run: npm run build
       - if: github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v5
@@ -28,7 +53,7 @@ jobs:
 
   publish:
     # Only after the tests pass, and only for merged work.
-    needs: test
+    needs: [test, build]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

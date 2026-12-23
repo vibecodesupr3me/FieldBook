@@ -17,7 +17,7 @@ let browser: Awaited<ReturnType<typeof startBrowser>>;
 
 beforeAll(async () => {
   browser = await startBrowser();
-}, 60_000);
+});
 
 afterAll(() => browser?.close());
 
@@ -77,7 +77,7 @@ describe('the engine in a browser', () => {
     expect(before.mostWater).toBeLessThanOrEqual(4);
     expect(before.valid && after.valid).toBe(true);
     await page.close();
-  }, 60_000);
+  });
 
   it('gives the same picture for the same strokes, on simpler graphics chips too', async () => {
     const pages = await Promise.all([openEngine(), openEngine(4)]);
@@ -88,7 +88,7 @@ describe('the engine in a browser', () => {
     const again = await third.evaluate(paintSomething);
     expect(again === one).toBe(true);
     await Promise.all([...pages, third].map((page) => page.close()));
-  }, 60_000);
+  });
 
   it('dries completely, keeps the picture and leaves nothing on the wet layer', async () => {
     const page = await openEngine();
@@ -106,7 +106,7 @@ describe('the engine in a browser', () => {
     expect(result).toMatchObject({ wet: false, changed: true, still: true });
     expect(result.amounts).toMatchObject({ water: 0, paint: 0, valid: true });
     await page.close();
-  }, 60_000);
+  });
 
   it('dries at once when told to, and lifting takes paint off dry paper', async () => {
     const page = await openEngine();
@@ -143,7 +143,7 @@ describe('the engine in a browser', () => {
     expect(result.lifted).toBeGreaterThan(result.painted + 80);
     expect(result.lifted).toBeLessThan(result.paper);
     await page.close();
-  }, 60_000);
+  });
 
   it('keeps clean water in sight until the paper is dry', async () => {
     const page = await openEngine();
@@ -176,7 +176,7 @@ describe('the engine in a browser', () => {
     expect(result.later).toBeGreaterThan(8);
     expect(result).toMatchObject({ wet: true, back: true });
     await page.close();
-  }, 60_000);
+  });
 
   it('never lets the wet tone change the color of paint, also not of a pale wash', async () => {
     const page = await openEngine();
@@ -210,7 +210,7 @@ describe('the engine in a browser', () => {
     expect(result.paint).toBe(0);
     expect(result.paper).toBeGreaterThan(10);
     await page.close();
-  }, 60_000);
+  });
 
   it('shows the wet map without touching the painting', async () => {
     const page = await openEngine();
@@ -226,7 +226,7 @@ describe('the engine in a browser', () => {
     });
     expect(same).toEqual({ differs: true, back: true });
     await page.close();
-  }, 60_000);
+  });
 
   it.each([
     ['in one go', undefined],
@@ -267,7 +267,7 @@ describe('the engine in a browser', () => {
     expect(steps.total).toBeGreaterThan(5);
     expect(steps.most).toBeLessThanOrEqual(2);
     await page.close();
-  }, 60_000);
+  });
 
   it('leaves the graphics alone in the background, and keeps the wet painting', async () => {
     const page = await openEngine();
@@ -325,7 +325,7 @@ describe('the engine in a browser', () => {
     expect(result.after).toBeGreaterThan(0);
     expect(result.calm).toBeGreaterThan(450);
     await page.close();
-  }, 60_000);
+  });
 
   it('gives all its graphics memory back, and a new sheet looks like the first', async () => {
     const page = await openEngine();
@@ -371,7 +371,7 @@ describe('the engine in a browser', () => {
       differs: true,
     });
     await page.close();
-  }, 60_000);
+  });
 
   it('never asks the graphics chip for anything back while painting', async () => {
     const page = await openEngine();
@@ -394,7 +394,7 @@ describe('the engine in a browser', () => {
     });
     expect(asked).toEqual([]);
     await page.close();
-  }, 60_000);
+  });
 
   it('never loses sight of wet paint, also in deep puddles and blooms', async () => {
     const page = await openEngine();
@@ -442,5 +442,5 @@ describe('the engine in a browser', () => {
     expect(looks.wet).toBe(false);
     expect(looks.end).toMatchObject({ water: 0, paint: 0, stray: 0, valid: true });
     await page.close();
-  }, 120_000);
+  });
 });
