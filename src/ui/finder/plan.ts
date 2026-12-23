@@ -1,29 +1,21 @@
-// The crash finder makes the first stroke on a new sheet again and again, with one
-// change to the engine at a time, and remembers the count across crashes.
-import type { Trial } from '../../engine';
+// The crash finder makes the first stroke on a new sheet again and again, and
+// remembers the count across crashes.
+import { settleTime } from '../../engine';
 
 export interface Version {
   name: string;
-  trial?: Trial;
-  /** A quarter of the sheet, so about a quarter of the memory. */
-  small?: true;
-  /** Milliseconds between a new sheet and its first stroke. */
-  pause?: number;
+  /** How long the engine leaves the graphics alone on a new sheet, in milliseconds. */
+  settle: number;
+  tries: number;
 }
 
-/** The first five crashes all came after a short pause. */
-export const shortPauses = [200, 400] as const;
-/** As it is, about one in four crashed, so this many good ones are not luck. */
-export const tries = 20;
+/** Milliseconds between a new sheet and its first stroke: those that crashed. */
+export const pauses = [200, 400] as const;
 
 export const plan: readonly Version[] = [
-  { name: 'Long pause first', pause: 2500 },
-  { name: 'Plain paper', trial: 'plainPaper' },
-  { name: 'Water without brush', trial: 'noBrush' },
-  { name: 'Brush without water', trial: 'noWater' },
-  { name: 'Without measuring', trial: 'noMeasuring' },
-  { name: 'Whole view each time', trial: 'whole' },
-  { name: 'Small sheet', small: true },
+  { name: 'The fix', settle: settleTime, tries: 40 },
+  { name: 'Shorter wait', settle: 1200, tries: 40 },
+  { name: 'No wait, as before', settle: 0, tries: 20 },
 ];
 
 export interface Progress {
@@ -62,7 +54,7 @@ export function record(progress: Progress, crash: string | null): Progress {
     if (i !== at) return result;
     return crash === null ? { ...result, good: result.good + 1 } : { ...result, crash };
   });
-  const done = crash !== null || results[at]!.good >= tries;
+  const done = crash !== null || results[at]!.good >= plan[at]!.tries;
   const next = at + (done ? 1 : 0);
   return { running: next < plan.length, at: next, results };
 }
@@ -70,10 +62,10 @@ export function record(progress: Progress, crash: string | null): Progress {
 /** `found` says whether results from before were there when the page opened. */
 export function report(progress: Progress, device: string, found: boolean): string {
   return [
-    'FIELD BOOK CRASH FINDER 3',
+    'FIELD BOOK CRASH FINDER 4',
     `Device: ${device}`,
     `Earlier results when opened: ${found ? 'found' : 'none'}`,
-    ...plan.map(({ name }, i) => {
+    ...plan.map(({ name, tries }, i) => {
       const { good, crash } = progress.results[i]!;
       if (crash !== null) return `${name}: CRASHED on try ${good + 1} (${crash})`;
       if (good >= tries) return `${name}: ${good} of ${tries} fine`;

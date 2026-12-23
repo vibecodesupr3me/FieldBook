@@ -54,19 +54,12 @@ export interface Amounts {
   valid: boolean;
 }
 
-/**
- * One change to the engine, for finding a crash. Only `whole` keeps the picture as it is.
- * - plainPaper: flat paper that the chip does not have to draw
- * - noBrush: the water runs, but the brush is never drawn
- * - noWater: the brush is drawn, but the water never runs
- * - noMeasuring: never ask the chip which parts are still wet
- * - whole: draw the whole view each time instead of keeping the last one
- */
-export type Trial = 'plainPaper' | 'noBrush' | 'noWater' | 'noMeasuring' | 'whole';
-
 export interface EngineOptions {
-  /** Only for the crash finder. */
-  trial?: Trial;
+  /**
+   * Milliseconds after a new sheet in which the graphics chip is left alone.
+   * Strokes made meanwhile are kept and laid down right after.
+   */
+  settle?: number;
   /** False when a test moves time forward itself, with `advance`. */
   auto?: boolean;
   /** Something the person must be told, in plain words. */

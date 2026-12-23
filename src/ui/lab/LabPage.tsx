@@ -7,6 +7,7 @@ import {
   type PaperKind,
   type Tool,
   type WatercolorEngine,
+  settleTime,
 } from '../../engine';
 import { platform } from '../../platform';
 import { demos, makeHand, type Demo } from './demos';
@@ -41,6 +42,7 @@ const swatches = import.meta.glob<string>('../../../design/assets/swatch-*.webp'
   query: '?url',
 });
 const swatch = (id: string) => swatches[`../../../design/assets/swatch-${id}.webp`];
+const settling = 'Fresh paper. You can paint already: it shows in a moment.';
 const hint = 'Lean the Pencil for a wide wash. Hold it upright for a line. Move fast for dry brush.';
 
 export function LabPage() {
@@ -88,7 +90,7 @@ export function LabPage() {
     });
   };
 
-  /** A new sheet is a new engine on a new canvas, just like opening the page. */
+  /** A new sheet is a new engine on a new canvas. Resolves once it has settled. */
   const freshSheet = (kind: PaperKind = paper) =>
     new Promise<WatercolorEngine>((resolve) => {
       sheetReady.current = resolve;
@@ -132,6 +134,7 @@ export function LabPage() {
       },
     });
     let retry: ReturnType<typeof setTimeout> | undefined;
+    let settled: ReturnType<typeof setTimeout> | undefined;
     let left = false;
     let painting = false;
     let frame = 0;
@@ -184,15 +187,18 @@ export function LabPage() {
         if (left) return;
         log.add(`graphics granted, ${paper} paper`);
         engineRef.current = engine;
-        setMessage((now) => (now === asking ? hint : now));
+        setMessage((now) => (now === asking || now === hint ? settling : now));
+        settled = setTimeout(() => {
+          setMessage((now) => (now === settling ? hint : now));
+          sheetReady.current?.(engine);
+          sheetReady.current = null;
+        }, settleTime);
         applySettings(engine);
         engine.showWetMap(wetMap);
         fit();
         fitted = `${canvas.clientWidth} x ${canvas.clientHeight}`;
         observer.observe(canvas);
         if (!platform.isInFront()) engine.rest(); // left while it was starting
-        sheetReady.current?.(engine);
-        sheetReady.current = null;
         disconnect = connectInput(canvas, engine, () => brush.current, (now) => {
           painting = now;
           if (now) {
@@ -239,6 +245,7 @@ export function LabPage() {
       stopFront();
       clearInterval(diary);
       clearTimeout(retry);
+      clearTimeout(settled);
       cancelAnimationFrame(frame);
       clearInterval(timer);
       size.stop();
@@ -266,7 +273,7 @@ export function LabPage() {
     if (!engineRef.current) return;
     setBusy(true);
     toggleWetMap(false);
-    setMessage('Testing. Leave it alone for five seconds.');
+    setMessage('Testing. Leave it alone for ten seconds.');
     doing.current = 'speed test';
     log.add('speed test started');
     const result = await runSpeedTest(await freshSheet(), page);

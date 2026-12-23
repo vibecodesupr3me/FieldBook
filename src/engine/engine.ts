@@ -5,6 +5,7 @@ import { paints } from './paints';
 import { absorbAndScatter, toLinear } from './pigment';
 import * as shaders from './shaders';
 import type {
+  BrushState,
   Amounts,
   EngineOptions,
   PaperKind,
@@ -133,10 +134,18 @@ const overlap = (a: Rect, width: number, height: number): Rect | null => {
   return right > x && bottom > y ? { x, y, width: right - x, height: bottom - y } : null;
 };
 
+/**
+ * On the Duo, a stroke within half a second of a new sheet lost the graphics seven
+ * times in sixteen. After two and a half seconds of rest it never did in twenty.
+ */
+export const settleTime = 2500;
+/** How many kept moves are laid down in a frame. The Pencil makes one a frame. */
+const catchUp = 3;
+
 export function createEngine({
   auto = true,
   onProblem,
-  trial,
+  settle = auto ? settleTime : 0,
 }: EngineOptions = {}): WatercolorEngine {
   let gl!: WebGL2RenderingContext;
   let g!: Graphics;
@@ -179,6 +188,9 @@ export function createEngine({
   let owed = 0; // seconds of paint time not simulated yet
   let running = false;
   let resting = false; // the app is in the background
+  let restedAt = 0;
+  let settledAt = 0; // when a new sheet may be painted on
+  let kept: (() => void)[] = []; // what the person did before that
 
   const recorder = new Recorder<WebGLSync>(
     (done) => gl.getSyncParameter(done, gl.SYNC_STATUS) === gl.SIGNALED,
@@ -363,7 +375,7 @@ export function createEngine({
     // Going over the same spot in one stroke wets it once, not twice.
     gl.enable(gl.BLEND);
     gl.blendEquation(gl.MAX);
-    if (trial !== 'noBrush') gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, waiting.length);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, waiting.length);
     gl.disable(gl.BLEND);
     waiting = [];
   }
@@ -488,7 +500,7 @@ export function createEngine({
     `${Math.round(rects.reduce((sum, r) => sum + r.width * r.height, 0) / 1000)}k`;
 
   function takeStep() {
-    if (steps % checkEvery === 0 && trial !== 'noMeasuring') {
+    if (steps % checkEvery === 0) {
       readSummary();
       askSummary();
     }
@@ -496,10 +508,8 @@ export function createEngine({
     layBrush();
     const rects = wetRects();
     if (rects.length > 0) {
-      if (trial !== 'noWater') {
-        runWater(rects);
-        current = 1 - current;
-      }
+      runWater(rects);
+      current = 1 - current;
       handOver(`water ${cellsIn(rects)}`);
     }
     dryAtOnce = false;
@@ -574,9 +584,12 @@ export function createEngine({
       schedule();
       return;
     }
+    if (kept.length > 0 && time >= settledAt) {
+      for (const action of kept.splice(0, catchUp)) action();
+    }
     if (!redrawAll && !busy()) {
       lastFrame = 0;
-      if (behind > 0) schedule(); // only to see how long the last frame takes
+      if (behind > 0 || kept.length > 0) schedule(); // only to see how long the last frame takes
       return;
     }
     // After a pause, such as the app being closed, paint time goes on from where it was.
@@ -590,7 +603,7 @@ export function createEngine({
     for (let i = 0; i < count; i += 1) takeStep();
     owed = Math.min(Math.max(0, owed - count / stepsPerSecond), 1 / stepsPerSecond);
     if (redrawAll || count > 0) {
-      const rects = redrawAll || trial === 'whole' ? null : wetRects();
+      const rects = redrawAll ? null : wetRects();
       draw(rects);
       recorder.note(rects ? `view ${cellsIn(rects)}` : 'view all');
       recorder.close(gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!, time);
@@ -615,14 +628,6 @@ export function createEngine({
       wrap: gl.REPEAT,
       levels: 4,
     });
-    if (trial === 'plainPaper') {
-      gl.bindTexture(gl.TEXTURE_2D, paperTexture);
-      for (let level = 0, size = paperPixels; level < 4; level += 1, size /= 2) {
-        const flat = new Float32Array(size * size * 4).map((_, i) => (i % 4 === 0 ? 0.5 : 0));
-        gl.texSubImage2D(gl.TEXTURE_2D, level, 0, 0, size, size, gl.RGBA, gl.FLOAT, flat);
-      }
-      return;
-    }
     const target = makeTarget(gl, [paperTexture]);
     const program = g.programs.paper;
     into(target, paperPixels, paperPixels);
@@ -691,6 +696,34 @@ export function createEngine({
     onProblem?.(lostMessage);
   };
 
+  /** Does it now, or keeps it until the sheet has settled and everything before it is done. */
+  function whenSettled(action: () => void) {
+    if (!running) return;
+    if (kept.length === 0 && performance.now() >= settledAt) action();
+    else {
+      kept.push(action);
+      schedule();
+    }
+  }
+
+  function begin(brush: BrushState, first: PenSample) {
+    // Anything still waiting belongs to the stroke before.
+    if (waiting.length > 0) takeStep();
+    clearStroke();
+    seed += 1;
+    mixture = new Float32Array(slots);
+    const total = brush.mix.reduce((sum, { amount }) => sum + amount, 0);
+    for (const { paintId, amount } of brush.mix) {
+      const slot = paints.findIndex(({ id }) => id === paintId);
+      if (slot >= 0 && total > 0) mixture[slot]! += amount / total;
+    }
+    lifting = brush.tool === 'lift';
+    clearWater = brush.tool === 'water';
+    soak = clearWater ? 1 : 0.35;
+    stroke = new BrushStroke(brush, { ...tuning }, seed);
+    add([first]);
+  }
+
   function add(samples: PenSample[]) {
     for (const sample of samples) {
       if (stroke) waiting.push(...stroke.add(sample));
@@ -711,7 +744,7 @@ export function createEngine({
         antialias: false,
         depth: false,
         stencil: false,
-        preserveDrawingBuffer: trial !== 'whole', // so only the wet parts need drawing again
+        preserveDrawingBuffer: true, // so only the wet parts need drawing again
         powerPreference: 'default',
       });
       canvas.removeEventListener('webglcontextcreationerror', onRefused);
@@ -755,6 +788,7 @@ export function createEngine({
       makePaper();
       wipe();
       running = true;
+      settledAt = performance.now() + settle;
       refresh();
     },
 
@@ -774,28 +808,9 @@ export function createEngine({
       refresh();
     },
 
-    beginStroke(brush, first) {
-      if (!running) return;
-      // Anything still waiting belongs to the stroke before.
-      if (waiting.length > 0) takeStep();
-      clearStroke();
-      seed += 1;
-      mixture = new Float32Array(slots);
-      const total = brush.mix.reduce((sum, { amount }) => sum + amount, 0);
-      for (const { paintId, amount } of brush.mix) {
-        const slot = paints.findIndex(({ id }) => id === paintId);
-        if (slot >= 0 && total > 0) mixture[slot]! += amount / total;
-      }
-      lifting = brush.tool === 'lift';
-      clearWater = brush.tool === 'water';
-      soak = clearWater ? 1 : 0.35;
-      stroke = new BrushStroke(brush, { ...tuning }, seed);
-      add([first]);
-    },
-    addSamples: add,
-    endStroke() {
-      stroke = null;
-    },
+    beginStroke: (brush, first) => whenSettled(() => begin(brush, first)),
+    addSamples: (samples) => whenSettled(() => add(samples)),
+    endStroke: () => whenSettled(() => (stroke = null)),
 
     setDryingSpeed(multiplier) {
       dryingSpeed = multiplier;
@@ -812,12 +827,12 @@ export function createEngine({
       return { anyWet, secondsUntilDry: longest / dryingSpeed };
     },
 
-    dryNow() {
-      if (!running) return;
-      dryAtOnce = true;
-      takeStep();
-      refresh();
-    },
+    dryNow: () =>
+      whenSettled(() => {
+        dryAtOnce = true;
+        takeStep();
+        refresh();
+      }),
     showWetMap(on) {
       wetMap = on;
       refresh();
@@ -853,6 +868,7 @@ export function createEngine({
     rest() {
       if (!running || resting) return;
       resting = true;
+      restedAt = performance.now();
       cancelAnimationFrame(frame);
       frame = 0;
       // Wait for work already handed over, so none of it runs in the background.
@@ -865,6 +881,8 @@ export function createEngine({
       if (!running || !resting) return;
       resting = false;
       lastFrame = 0;
+      // Left before the sheet had settled: start that over.
+      if (restedAt < settledAt) settledAt = performance.now() + settle;
       // Safari does not always say that it took the graphics away.
       if (gl.isContextLost()) {
         running = false;
