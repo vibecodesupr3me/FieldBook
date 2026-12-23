@@ -178,19 +178,20 @@ describe('the engine in a browser', () => {
     await page.close();
   }, 60_000);
 
-  it('takes at most two steps in a frame, however far behind it is', async () => {
-    const page = await openEngine();
+  it.each([
+    ['in one go', undefined],
+    ['in two halves', 4],
+  ])('takes at most two steps in a frame, drawing each %s', async (_, drawBuffers) => {
+    const page = await openEngine(drawBuffers);
     const steps = await page.evaluate(async () => {
       const proto = WebGL2RenderingContext.prototype;
-      let inFrame = 0;
-      let most = 0;
-      let total = 0;
-      const original = proto.uniform1ui; // set once in each step of the water
-      proto.uniform1ui = function (...args) {
-        inFrame += 1;
-        total += 1;
-        most = Math.max(most, inFrame);
-        return original.apply(this, args);
+      // Which steps ran in each frame. A step drawn in two halves sets its number twice.
+      const frames = new Map<unknown, Set<number>>();
+      const original = proto.uniform1ui;
+      proto.uniform1ui = function (place, step) {
+        const now = document.timeline.currentTime;
+        frames.set(now, (frames.get(now) ?? new Set()).add(step));
+        return original.call(this, place, step);
       };
       const engine = window.engineModule.createEngine();
       await engine.start(document.createElement('canvas'), { width: 160, height: 128, paper: 'cold' });
@@ -202,14 +203,14 @@ describe('the engine in a browser', () => {
       engine.endStroke();
       for (let i = 0; i < 30; i += 1) {
         await new Promise((resolve) => requestAnimationFrame(resolve));
-        inFrame = 0;
         if (i % 10 === 0) {
           const start = performance.now();
           while (performance.now() - start < 120); // the page is stuck for a while
         }
       }
       engine.stop();
-      return { most, total };
+      const counts = [...frames.values()].map((steps) => steps.size);
+      return { most: Math.max(...counts), total: counts.reduce((a, b) => a + b, 0) };
     });
     expect(steps.total).toBeGreaterThan(5);
     expect(steps.most).toBeLessThanOrEqual(2);
