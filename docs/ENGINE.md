@@ -77,15 +77,14 @@ interface WatercolorEngine {
   undo(): void;                                      // back to just before the last stroke, wet paint included
   redo(): void;
 
-  save(): Promise<Blob>;                             // everything needed to continue, wet paint included
-  load(data: Blob): Promise<void>;
+  // Saving goes through `copyTo`, see below. Putting a painting back is still to come.
   exportImage(options: { longEdge: number }): Promise<Blob>;
 
   stop(): void;
 }
 ```
 
-`createEngine({ onProblem })` reports trouble in plain words, such as the phone taking back its graphics memory. `setTuning`, `rest`, `wake`, `advance`, `workReport` and `inspect` exist for `/lab` and the tests.
+`createEngine({ onProblem, copyTo })`: `onProblem` reports trouble in plain words, such as the phone taking back its graphics memory. `copyTo` gets a copy of the painting in small pieces, over and over while it changes (`CopyReceiver` in `types.ts`). The engine does not know where they go; `src/ui/keeper.ts` stores them with `platform.files`. `setTuning`, `rest`, `wake`, `advance`, `workReport` and `inspect` exist for `/lab` and the tests.
 
 The mixing area on screens 10 and 11 is a second, small engine on its own canvas, using the same code.
 
@@ -121,7 +120,7 @@ Record every stroke with its samples, brush and timing, plus a small picture at 
 - Lift takes most of the floating paint, some of the settled paint (less of a staining one), and thins dry paint without changing its hue.
 - The owner's target for paint is a photo of a real wash: nearly smooth bare paper, fine uneven flecks in the paint, thin ragged dark rims, and wet colors that creep into each other like clouds. The photo is not in the repository, because its rights are not known.
 - The paint's grain is its own fine pattern in the paper texture, apart from the real bumps that the dry brush uses. On Rough the real bumps made dry washes fall into two flat tones, which the owner saw as noise. Light and shadow show more in paint than on bare paper.
-- `ways` holds how easily water and paint pass between each pair of cells. Both cells read the same number, so no paint is made or lost. It never lets water run faster than before, which `wetTiles.ts` counts on. It adds three look-ups per wet cell; its speed on the Duo is not measured yet.
+- `ways` holds how easily water and paint pass between each pair of cells. Both cells read the same number, so no paint is made or lost. It never lets water run faster than before, which `wetTiles.ts` counts on. It adds three look-ups per wet cell. Versions 18 to 20 painted at 60 frames a second with it.
 - Spatter gets its drops from the stroke's number, so a recorded stroke lands the same way again.
 - Never do more than two steps in a frame. The first round 2 demos ran 16, and the Duo cut off the page's graphics (error 37442, context lost). After that the phone can refuse new graphics to the app. Demos now dry at the normal pace.
 - `/lab` draws no more pixels than the Duo has proven (2.8 million, 60 frames a second in round 1), so the full open screen gets about 2.1 per unit instead of 3. Raise it only after a clean run on the Duo.
@@ -134,3 +133,15 @@ Record every stroke with its samples, brush and timing, plus a small picture at 
 - Never have the graphics chip add up which tiles are wet, and never ask it for anything back while painting. Every half second the engine used to do both, and the Duo lost its graphics in 9 of 19 first strokes. Without it, none of 20, then none of 40. A test checks this.
 - Tested apart on the Duo, the adding up alone lost the graphics on stroke 13, though nobody read the result. Why is **not known**. Until it is, be wary of any drawing that visits a whole tile of cells for each pixel.
 - Reading back 64 x 64 cells every half second while painting was fine in 20 of 20 strokes. That does not prove a whole page (about 36 MB) is safe. Saving should read small pieces, between strokes, and be tested on the Duo before anything is built on it.
+
+## How copies for saving are made
+
+Built in version 21 as a test. Whether the Duo takes it well is **not known yet**: nothing may be built on it before the owner has tested it.
+
+- `copier.ts` reads one piece of 64 x 64 cells in a frame, only between strokes, and never waits for the chip. A piece is at most 295 KB. A completely wet page has 165 pieces.
+- The wet layer only makes sense as it was at one moment, because water runs from cell to cell. So a copy first freezes it in seven textures of its own (36 MB more graphics memory). Only the wet parts are read, and only the textures whose paints are in use.
+- The finished picture is read as it is by then, and each piece carries its step. Nothing in the engine reads it back, so when strokes are painted again from the frozen moment, joining dry paint into a piece must be skipped for steps before the step of that piece.
+- A new copy starts at the earliest 300 steps (5 seconds) after the one before, and once more when everything is dry. That is the most that would have to be painted again, plus the time one copy takes.
+- `keeper.ts` stores the wet layer in two places in turn, and writes the note that a copy is whole last. A crash halfway leaves the copy before.
+- Every piece carries a sum of its numbers. On opening, the lab checks the last copy and says whether it is whole.
+- In Chrome, `finish()` does not wait for the graphics chip. A test that has to wait reads one pixel.

@@ -59,7 +59,34 @@ export interface Amounts {
   valid: boolean;
 }
 
+/** One small square of the painting, as the graphics chip holds it. */
+export interface Piece {
+  /** `wet` is water, paint that can still move and what lies under it. `dry` is the finished picture. */
+  layer: 'wet' | 'dry';
+  /** Counted from the corner of the page, row by row. */
+  index: number;
+  /** The step at which it looked like this. */
+  step: number;
+  /** One for each texture: seven when wet, one when dry. Null where it holds nothing. */
+  parts: (Uint16Array | Float32Array | null)[];
+}
+
+/**
+ * Gets a copy of the painting, a piece at a time, again and again while it changes.
+ * Each copy has the whole wet layer, and only what changed in the finished picture.
+ */
+export interface CopyReceiver {
+  /** A copy starts, of the page as it is at this step. These pieces will follow. */
+  begin(step: number, pieces: readonly Pick<Piece, 'layer' | 'index'>[]): void;
+  /** Resolves when the piece is stored. The engine reads no further ahead than a few pieces. */
+  keep(piece: Piece): Promise<void>;
+  /** All pieces were handed over. */
+  end(): void;
+}
+
 export interface EngineOptions {
+  /** Where copies of the painting go. Without it nothing is read back. */
+  copyTo?: CopyReceiver;
   /** False when a test moves time forward itself, with `advance`. */
   auto?: boolean;
   /** Something the person must be told, in plain words. */

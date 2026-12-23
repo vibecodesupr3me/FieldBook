@@ -1,4 +1,5 @@
 import type { FoldInfo, Platform, ScreenInfo } from '../types';
+import { files } from './files';
 import { probeGraphics } from './graphics';
 
 // Not in the standard type definitions yet.
@@ -121,6 +122,8 @@ export const webPlatform: Platform = {
       }
     },
   },
+
+  files,
 
   async copyText(text) {
     try {

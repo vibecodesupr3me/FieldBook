@@ -24,6 +24,11 @@ export class Recorder<Done> {
     if (this.work.length < 40) this.work.push(what);
   }
 
+  /** Whether anything was handed over since the last frame was closed. */
+  get open(): boolean {
+    return this.work.length > 0;
+  }
+
   close(done: Done, now: number) {
     this.unfinished.push({ since: now, work: this.work, done });
     this.work = [];

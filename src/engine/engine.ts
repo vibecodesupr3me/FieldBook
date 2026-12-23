@@ -1,3 +1,4 @@
+import { Copier } from './copier';
 import { Recorder } from './recorder';
 import { BrushStroke, type Segment } from './brush';
 import { GraphicsProblem, makeProgram, makeTarget, makeTexture, type Rect } from './gl';
@@ -126,6 +127,7 @@ const overlap = (a: Rect, width: number, height: number): Rect | null => {
 export function createEngine({
   auto = true,
   onProblem,
+  copyTo,
 }: EngineOptions = {}): WatercolorEngine {
   let gl!: WebGL2RenderingContext;
   let g!: Graphics;
@@ -152,6 +154,8 @@ export function createEngine({
   let toFinish: number[] = []; // blocks with dry paint waiting
   let stroke: BrushStroke | null = null;
   let mixture = new Float32Array(slots);
+  let copier: Copier | null = null;
+  const paintUsed = [false, false, false]; // which of the three paint textures hold wet paint
   let soak = 1;
   let lifting = false;
   let clearWater = false;
@@ -393,6 +397,7 @@ export function createEngine({
     finish.use();
     textures(finish, { ...wet, paper: paperTexture!, below: g.scratch.texture });
     paintUniforms(finish);
+    copier?.changed(pixels);
     gl.uniform2f(finish.at('size'), width, height);
     gl.uniform2f(finish.at('corner'), pixels.x, pixels.y);
     gl.uniform4f(finish.at('block'), area.x, area.y, area.x + area.width, area.y + area.height);
@@ -430,6 +435,7 @@ export function createEngine({
           height,
         );
         if (!pixels) continue;
+        copier?.changed(pixels);
         copy(g.finished.target, g.scratch.target, pixels, 0, 0);
         into(g.finished.target, width, height);
         fade.use();
@@ -481,6 +487,19 @@ export function createEngine({
     waiting.length > 0 ||
     toFinish.length > 0 ||
     tiles.anyActive();
+
+  /** Reads a little more for the copy, between strokes only. True while there is more to do. */
+  function copyOn(): boolean {
+    if (!copier) return false;
+    if (stroke !== null || waiting.length > 0) return true;
+    return copier.work({
+      step: steps,
+      still: !busy(),
+      textures: g.sets[current]!.textures,
+      used: [true, ...paintUsed, ...paintUsed],
+      wet: wetRects,
+    });
+  }
 
   // --- The screen ---
 
@@ -541,7 +560,10 @@ export function createEngine({
     }
     if (!redrawAll && !busy()) {
       lastFrame = 0;
-      if (behind > 0) schedule(); // only to see how long the last frame takes
+      const more = copyOn();
+      closeFrame(time);
+      // Without more to do, this is only to see how long the last frame takes.
+      if (more || behind > 0) schedule();
       return;
     }
     // After a pause, such as the app being closed, paint time goes on from where it was.
@@ -559,11 +581,18 @@ export function createEngine({
       const rects = redrawAll ? null : wetRects();
       draw(rects);
       recorder.note(rects ? `view ${cellsIn(rects)}` : 'view all');
-      recorder.close(gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!, time);
-      gl.flush();
     }
+    if (!returning) copyOn();
+    closeFrame(time);
     redrawAll = false;
     schedule();
+  }
+
+  /** Marks where the work of this frame ends, to see when the chip has finished it. */
+  function closeFrame(time: number) {
+    if (!recorder.open) return;
+    recorder.close(gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!, time);
+    gl.flush();
   }
 
   function schedule() {
@@ -677,13 +706,17 @@ export function createEngine({
   function begin(brush: BrushState, first: PenSample) {
     // Anything still waiting belongs to the stroke before.
     if (waiting.length > 0) takeStep();
+    stroke = null;
+    if (!busy()) paintUsed.fill(false);
     clearStroke();
     seed += 1;
     mixture = new Float32Array(slots);
     const total = brush.mix.reduce((sum, { amount }) => sum + amount, 0);
     for (const { paintId, amount } of brush.mix) {
       const slot = paints.findIndex(({ id }) => id === paintId);
-      if (slot >= 0 && total > 0) mixture[slot]! += amount / total;
+      if (slot < 0 || total <= 0) continue;
+      mixture[slot]! += amount / total;
+      paintUsed[Math.floor(slot / 4)] = true;
     }
     lifting = brush.tool === 'lift';
     clearWater = brush.tool === 'water';
@@ -756,6 +789,11 @@ export function createEngine({
       paperTexture = null;
       makePaper();
       wipe();
+      if (copyTo) {
+        copier = new Copier(
+          gl, columns, rows, cell * finishedDetail, g.finished.target, copyTo, handOver,
+        );
+      }
       running = true;
       refresh();
     },
@@ -822,6 +860,7 @@ export function createEngine({
       if (!running) return;
       for (let i = 0; i < count; i += 1) takeStep();
       draw(null);
+      if (copyOn()) gl.flush();
     },
 
     inspect(): Amounts {
@@ -885,6 +924,7 @@ export function createEngine({
         // Give the memory back at once, so the next sheet does not need it twice.
         gl.finish();
         recorder.settled();
+        copier?.stop();
         const { sets, before, now, finished, scratch, ways } = g;
         for (const texture of [
           ...sets.flatMap((set) => set.textures),
