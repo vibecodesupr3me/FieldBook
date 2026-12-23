@@ -31,10 +31,7 @@ const paperWeights: Record<PaperKind, [number, number, number, number]> = {
   cold: [0.7, 1, 0.8, 1.5],
   rough: [1.5, 1.1, 0.7, 2],
 };
-// How the paint shows the paper. Rough has its own, softer bumps for this: its real
-// ones are so steep that the paint would fall into two flat tones, like noise.
-const grainWeights: typeof paperWeights = { ...paperWeights, rough: [1.1, 1, 0.8, 1] };
-const grainStrengths: Record<PaperKind, number> = { smooth: 0.15, cold: 0.45, rough: 0.7 };
+const grainStrengths: Record<PaperKind, number> = { smooth: 0.3, cold: 0.8, rough: 1 };
 const paperColor = [252, 251, 248].map(toLinear);
 const deskColor = [241 / 255, 243 / 255, 244 / 255] as const;
 
@@ -85,8 +82,10 @@ function setUp(gl: WebGL2RenderingContext, columns: number, rows: number) {
       gl.LINEAR,
     ),
     scratch: makePicture(half, blockPixels, blockPixels, gl.NEAREST),
+    ways: makePicture(gl.RG8, paperPeriod / cell, paperPeriod / cell, gl.NEAREST),
     programs: {
       paper: makeProgram(gl, vertex, shaders.paperFragment),
+      ways: makeProgram(gl, vertex, shaders.waysFragment),
       blank: makeProgram(gl, vertex, shaders.blankFragment),
       brush: makeProgram(gl, shaders.brushVertex, shaders.brushFragment),
       steps: splits.map(([first, end]) =>
@@ -329,7 +328,7 @@ export function createEngine({
     g.programs.steps.forEach((program, i) => {
       into(to.passes[i]!, columns, rows);
       program.use();
-      textures(program, { ...stateTextures(from), before: g.before.texture, now: g.now.texture });
+      textures(program, { ...stateTextures(from), before: g.before.texture, now: g.now.texture, ways: g.ways.texture });
       gl.uniform2f(program.at('size'), columns, rows);
       gl.uniform4fv(program.at('mixture'), mixture);
       gl.uniform4fv(program.at('grains'), paintValues.grains);
@@ -574,12 +573,19 @@ export function createEngine({
     gl.uniform1f(program.at('period'), paperPeriod);
     gl.uniform1f(program.at('pixels'), paperPixels);
     gl.uniform4fv(program.at('weights'), paperWeights[page.paper]);
-    gl.uniform4fv(program.at('grainWeights'), grainWeights[page.paper]);
     drawRects([{ x: 0, y: 0, width: 1, height: 1 }]);
     gl.bindTexture(gl.TEXTURE_2D, paperTexture);
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.deleteFramebuffer(target);
+
+    const { ways } = g.programs;
+    into(g.ways.target, paperPeriod / cell, paperPeriod / cell);
+    ways.use();
+    gl.uniform2f(ways.at('size'), 1, 1);
+    gl.uniform1f(ways.at('period'), paperPeriod);
+    gl.uniform1f(ways.at('pixels'), paperPeriod / cell);
+    drawRects([{ x: 0, y: 0, width: 1, height: 1 }]);
   }
 
   function wipe() {
@@ -830,10 +836,10 @@ export function createEngine({
         // Give the memory back at once, so the next sheet does not need it twice.
         gl.finish();
         recorder.settled();
-        const { sets, before, now, finished, scratch } = g;
+        const { sets, before, now, finished, scratch, ways } = g;
         for (const texture of [
           ...sets.flatMap((set) => set.textures),
-          ...[before, now, finished, scratch].map((picture) => picture.texture),
+          ...[before, now, finished, scratch, ways].map((picture) => picture.texture),
           paperTexture,
         ]) {
           gl.deleteTexture(texture);

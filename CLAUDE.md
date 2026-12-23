@@ -35,7 +35,7 @@ New to coding. Explain decisions in plain language. Say exactly what to click or
 
 Update this section and the current phase at the end of every phase.
 
-**Current phase: 1 (the watercolor engine), in three rounds. Round 1 passed on the Duo (60 frames a second, "feels great", texture to refine). Round 2 runs without crashes on the Duo and waits for the owner's word on the grain of version 17. Round 3 starts only when the owner says "start round 3".**
+**Current phase: 1 (the watercolor engine), in three rounds. Round 1 passed on the Duo (60 frames a second, "feels great", texture to refine). Round 2 runs without crashes on the Duo and waits for the owner's word on the look and speed of version 17. Round 3 starts only when the owner says "start round 3".**
 
 - Round 1, speed and feel: `/lab` with paper, six paints, Brush, Water, drying, sliders and a speed test.
 - Round 2, real watercolor: all twelve paints, three papers, Lift, Spatter, seven named demos, wet map, "Dry it", and finer grain, smoother edges and stronger pools of color to match `design/assets/`.

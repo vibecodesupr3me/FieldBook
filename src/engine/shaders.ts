@@ -43,13 +43,10 @@ vec4 settled(vec4 amount, int i, float grainHeight) {
   return amount * max(vec4(0.1), 1.0 + grains[i] * grainStrength * (0.5 - grainHeight) * 2.0);
 }`;
 
-/** Fills a repeating paper texture: height, its slope, and a softer height for the grain of the paint. */
-export const paperFragment = `${head}
+/** Soft random bumps that repeat with the paper. */
+const bumps = `
 uniform float period;   // units before the texture repeats
 uniform float pixels;
-uniform vec4 weights;   // broad, middle and fine bumps, then contrast
-uniform vec4 grainWeights;   // the same for the grain of the paint
-out vec4 result;
 vec2 lattice(ivec2 p, int n) {
   p = (p % n + n) % n;
   uvec2 q = uvec2(p) * uvec2(1597334673u, 3812015801u);
@@ -68,20 +65,51 @@ float bumps(vec2 uv, int n) {
   float c = dot(lattice(i + ivec2(0, 1), n), f - vec2(0, 1));
   float d = dot(lattice(i + ivec2(1, 1), n), f - vec2(1, 1));
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-}
-float height(vec2 uv, vec4 weights) {
+}`;
+
+/** Fills a repeating paper texture: height, its slope, and how the grain of the paint lies. */
+export const paperFragment = `${head}
+uniform vec4 weights;   // broad, middle and fine bumps, then contrast
+out vec4 result;
+${bumps}
+float height(vec2 uv) {
   float h = weights.x * bumps(uv, int(period / 5.0))
           + weights.y * bumps(uv + 0.37, int(period / 2.4))
           + weights.z * bumps(uv + 0.71, int(period / 1.2));
   return 0.5 + 0.5 * tanh(h * weights.w);
 }
+// Finer than the bumps, with a little unevenness, so it never looks like spots.
+float fine(vec2 uv) {
+  vec2 bend = vec2(bumps(uv + 0.11, int(period / 6.0)), bumps(uv + 0.53, int(period / 6.0))) * 1.6 / period;
+  float h = 0.8 * bumps(uv + bend, int(period / 3.1)) + bumps(uv + bend + 0.29, int(period / 1.7))
+          + 0.9 * bumps(uv + 0.67, int(period / 1.1)) + 0.7 * bumps(uv + 0.83, int(period / 9.0));
+  return tanh(h * 1.1);
+}
 void main() {
   vec2 uv = gl_FragCoord.xy / pixels;
   float e = 1.0 / pixels;
-  float h = height(uv, weights);
-  result = vec4(h, height(uv + vec2(e, 0), weights) - height(uv - vec2(e, 0), weights),
-                   height(uv + vec2(0, e), weights) - height(uv - vec2(0, e), weights),
-                   height(uv, grainWeights));
+  // Stronger in some places than in others, as on real paper.
+  float strong = clamp(1.0 + 1.5 * bumps(uv + 0.19, int(period / 30.0)) + 0.8 * bumps(uv + 0.61, int(period / 11.0)), 0.3, 1.8);
+  vec2 slope = vec2(height(uv + vec2(e, 0)) - height(uv - vec2(e, 0)),
+                    height(uv + vec2(0, e)) - height(uv - vec2(0, e)));
+  result = vec4(height(uv), slope * strong, 0.5 + 0.5 * fine(uv) * strong / 1.8);
+}`;
+
+/**
+ * How easily water and paint pass from a cell to the one on its right and the one
+ * above it. Real paper soaks unevenly, which is what makes clouds and ragged fronts.
+ */
+export const waysFragment = `${head}
+out vec4 result;
+${bumps}
+float easy(vec2 uv) {
+  float h = 0.8 * bumps(uv, int(period / 34.0)) + bumps(uv + 0.23, int(period / 13.0))
+          + 1.1 * bumps(uv + 0.47, int(period / 6.0)) + bumps(uv + 0.77, int(period / 2.7));
+  return smoothstep(-0.25, 0.5, h);
+}
+void main() {
+  vec2 uv = gl_FragCoord.xy / pixels;
+  result = vec4(easy(uv + vec2(0.5 / pixels, 0)), easy(uv + vec2(0, 0.5 / pixels)), 0.0, 1.0);
 }`;
 
 /** An empty, dry page that knows how high the paper is. */
@@ -141,7 +169,8 @@ void main() {
   float radius = mix(a.z, b.z, t);
   vec3 load = mix(loadA, loadB, t);           // water, paint, dryness
   // Hand-made edges: a broad wobble and a small one.
-  float wobble = noise(at / 19.0) * min(radius * 0.3, 8.0) + noise(at / 7.0) * min(radius * 0.25, 3.5);
+  float wobble = noise(at / 19.0) * min(radius * 0.3, 8.0) + noise(at / 7.0) * min(radius * 0.25, 3.5)
+               + noise(at / 2.7) * min(radius * 0.12, 1.6);
   wobble += ragged * radius * (0.45 * noise(at / 13.0) + 0.3 * noise(at / 5.5));
   float inside = smoothstep(-0.6 - soft * radius * 0.5, 0.8 + soft * radius * 0.3, radius + wobble - distance(at, a.xy + along * t));
   float height = texelFetch(W, ivec2(at), 0).w;
@@ -159,6 +188,7 @@ void main() {
  */
 const step = (outputs: string) => `${head}
 uniform sampler2D W, P0, P1, P2, D0, D1, D2;
+uniform sampler2D ways;
 uniform sampler2D before, now;    // the current stroke, up to the last step and up to this one
 uniform vec4 mixture[3];
 uniform vec4 grains[3];
@@ -207,15 +237,20 @@ void main() {
   vec4 p0 = texelFetch(P0, c, 0), p1 = texelFetch(P1, c, 0), p2 = texelFetch(P2, c, 0);
   float leaving = 0.0, paintLeaving = 0.0, arriving = 0.0, around = 0.0;
   vec4 in0 = vec4(0.0), in1 = vec4(0.0), in2 = vec4(0.0);
+  ivec2 round = textureSize(ways, 0);
+  vec2 mine = texelFetch(ways, c % round, 0).xy;
+  float easy[4] = float[4](mine.x, texelFetch(ways, n[1] % round, 0).x,
+                           mine.y, texelFetch(ways, n[3] % round, 0).y);
   for (int i = 0; i < 4; i++) {
     vec4 other = texelFetch(W, n[i], 0);
     around += other.z * 0.25;
     if (me.y <= 0.0 && other.y <= 0.0) continue;
-    float away = flow(me, other), back = flow(other, me);
+    float ease = mix(0.4, 1.0, easy[i]), stray = mix(0.02, 1.55, easy[i]);
+    float away = flow(me, other) * ease, back = flow(other, me) * ease;
     leaving += away;
     arriving += back * other.x;
-    paintLeaving += away + wander(me, other);
-    float share = back + wander(other, me);
+    paintLeaving += away + wander(me, other) * stray;
+    float share = back + wander(other, me) * stray;
     in0 += share * texelFetch(P0, n[i], 0);
     in1 += share * texelFetch(P1, n[i], 0);
     in2 += share * texelFetch(P2, n[i], 0);
@@ -382,7 +417,9 @@ void main() {
   color = layerOver(a, b, c, color);
   // Light from the top left. Standing water hides the texture and shines a little.
   float film = smoothstep(0.05, 0.7, w.x);
-  color *= 1.0 + dot(bump.yz, vec2(relief)) * (1.0 - 0.6 * film);
+  // Paint brings the paper out. Bare paper stays quiet.
+  float painted = smoothstep(0.0, 0.7, 1.0 - min(color.r, min(color.g, color.b)));
+  color *= 1.0 + dot(bump.yz, vec2(relief)) * mix(0.4, 1.8, painted) * (1.0 - 0.6 * film);
   color *= 1.0 - 0.05 * film;
   color = clamp(color, 0.0, 1.0);
   color = mix(color * 12.92, 1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, color));
