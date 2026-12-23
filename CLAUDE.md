@@ -35,14 +35,14 @@ New to coding. Explain decisions in plain language. Say exactly what to click or
 
 Update this section and the current phase at the end of every phase.
 
-**Current phase: 1 (the watercolor engine), in three rounds. Round 1 passed on the Duo (60 frames a second, "feels great", texture to refine). Round 2 is built and tested on the Duo: the look of paint is approved (version 18, "looks way better") and version 20 held through five returns with wet paint. The owner has not commented on how wet paper shows in version 20. Round 3 starts only when the owner says "start round 3".**
+**Current phase: 1 (the watercolor engine), in three rounds. Round 1 passed on the Duo (60 frames a second, "feels great", texture to refine). Round 2 is done (version 20): the look of paint is approved ("looks way better") and it held through every return from another app since version 18. The owner asked for round 3 to start, saving first.**
 
 - Round 1, speed and feel: `/lab` with paper, six paints, Brush, Water, drying, sliders and a speed test.
 - Round 2, real watercolor: all twelve paints, three papers, Lift, Spatter, seven named demos, wet map, "Dry it", and finer grain, smoother edges and stronger pools of color to match `design/assets/`.
 - Round 3, never lose anything: undo, save and load, export, recording, growing the page, pan and zoom, recovery when graphics memory is lost.
 
 - Done: project setup, publishing, `/check`, and the first run on the Duo. Results are in `docs/BRIEF.md` under "Measured on the Duo".
-- Left to solve in Phase 2: after returning from another app, the open page can lose 82 units at the top until the app is restarted. Probably the clock strip of an upright phone, see `docs/BRIEF.md`.
+- Left to solve in Phase 2: after returning from another app, the open page sometimes loses 82 units at the top until the app is restarted. Folding, or turning the phone in the other app, did not set it off. See `docs/BRIEF.md`.
 
 Decisions:
 
@@ -61,7 +61,7 @@ Decisions:
 
 Not decided. Ask the owner; the suggestions are only proposals.
 
-- Phase 1, round 3: the first round 2 engines lost Safari's graphics on the Duo (error 37442). **Solved in version 15**: having the chip add up which tiles are wet was the cause, and `src/engine/wetTiles.ts` replaced it. See the last points of `docs/ENGINE.md` before adding any drawing or reading back. Still open: returning from another app with a wet wash sometimes loses the graphics (once in an earlier version, once in version 16, most returns are fine). Version 18 returns gently; **not proven** to help: so far seven returns with wet paint, after 5 to 33 seconds, all fine. Round 3 must save the painting before the app goes to the background and bring it back by itself, and check that a save survives a crash and a close. Saving has to read the painting back: small reads passed 20 of 20, a whole page is not tested, so read in small pieces and test that on the Duo first.
+- Phase 1, round 3: the first round 2 engines lost Safari's graphics on the Duo (error 37442). **Solved in version 15**: having the chip add up which tiles are wet was the cause, and `src/engine/wetTiles.ts` replaced it. See the last points of `docs/ENGINE.md` before adding any drawing or reading back. Still open: returning from another app with a wet wash sometimes loses the graphics (once in an earlier version, once in version 16, most returns are fine). Version 18 returns gently; **not proven** to help: so far all returns with wet paint were fine, at least seven, after 5 to 33 seconds. Round 3 must save the painting before the app goes to the background and bring it back by itself, and check that a save survives a crash and a close. Saving has to read the painting back: small reads passed 20 of 20, a whole page is not tested, so read in small pieces and test that on the Duo first.
 - Phase 1: is the grid fine enough? Seen very close, edges show small steps.
 - Phase 2: the closed page (678 tall) is slightly taller than the open screen (669). Suggested: add paper at the sides, keep the full height, pan to reach the last 9.
 - Phase 2: the clock and battery strip takes the right 84 units, where the designs put buttons (such as undo on 06 and 07, and the icons on 01). Closed screens have 382 units of width, not 466. Suggested: move the buttons left and let the paper run under the strip.
