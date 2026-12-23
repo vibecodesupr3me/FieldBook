@@ -36,6 +36,8 @@ export interface Tuning {
   edge: number;
   /** How strongly the paper shows in dry paint. 1 is normal for the paper. */
   grain: number;
+  /** How strongly light and shadow show the bumps of the paper. 1 is normal, 0 is flat. */
+  relief: number;
   /** How much a leaning Pencil widens the brush. 0 not at all, 1 fully. */
   tiltWidth: number;
   /** Speed, in page units per second, at which the brush starts to skip. */

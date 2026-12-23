@@ -40,6 +40,13 @@ The paint should behave like watercolor: it flows, blooms, dries, and layers. Th
 - Painting: 61 frames a second, slowest frame 18 ms. Whole page wet: 60 frames a second, slowest 36 ms.
 - The usable size was 469 x 669 during this test, which is neither the closed size nor the open one. How the phone was held is **not known**. The canvas covered about half of the open screen, so speed on the full open screen is still to be measured.
 
+### Measured on the Duo in Phase 1, round 2
+
+- Version 5, phone open (951 x 669, 2.11 pixels per unit): painting 60 frames a second and whole page wet 60 frames a second, slowest frame 18 ms in both.
+- The Dark edges demo ran without a crash at its normal pace.
+- Switching apps: four switches kept the wet painting, one lost the graphics on return after 17 seconds away. Reopening the lab worked.
+- Owner: "I wish the paper had slightly more texture". Version 6 raises it and adds a slider.
+
 ### What happens when the phone opens or closes
 
 - Closed to open: the page grows. The painting stays the same physical size and stays centered, and blank paper is added around it.

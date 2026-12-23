@@ -13,6 +13,7 @@ import { demos, makeHand, type Demo } from './demos';
 import { FrameMeter } from './frameMeter';
 import { drawingRatio } from './drawingSize';
 import { LabLog } from './labLog';
+import { settle } from '../settle';
 import { connectInput } from './paintInput';
 import { buildLabReport, labVersion, sliders, startSettings } from './settings';
 import { runSpeedTest, type SpeedResult } from './speedTest';
@@ -80,6 +81,7 @@ export function LabPage() {
     engine.setTuning({
       edge: settings.edge / 100,
       grain: settings.grain / 100,
+      relief: settings.relief / 100,
       tiltWidth: settings.tiltWidth / 100,
       drySpeed: settings.drySpeed,
     });
@@ -103,8 +105,10 @@ export function LabPage() {
 
   useEffect(() => {
     const canvas = canvasRef.current!;
+    let gone = false;
     const engine = createEngine({
       onProblem: (message) => {
+        gone = true;
         log.add(`lost during ${doing.current}`);
         setProblem({ message, detail: 'context lost while in use' });
       },
@@ -123,7 +127,20 @@ export function LabPage() {
       log.add(`paper ${width} x ${height} at ${ratio.toFixed(2)}`);
       engine.resize(width, height, ratio);
     };
-    const observer = new ResizeObserver(fit);
+    // iOS shrinks the page for a moment while the person leaves. Making new paper
+    // just then is wasted work at the worst time, so wait until things are calm.
+    let inUse = true;
+    let fitted = '';
+    const size = settle(
+      () => {
+        const now = `${canvas.clientWidth} x ${canvas.clientHeight}`;
+        if (now !== fitted) fit();
+        fitted = now;
+      },
+      () => inUse && !gone,
+      300,
+    );
+    const observer = new ResizeObserver(size.nudge);
 
     // Never ask for graphics from the background: iOS refuses, and may go on refusing.
     let stopWaiting = () => {};
@@ -134,8 +151,10 @@ export function LabPage() {
     });
     const stopFront = platform.onFrontChange((now) => {
       log.add(now ? 'came to the front' : 'went to the background');
+      inUse = now;
       if (now) engine.wake();
       else engine.rest();
+      if (now && engineRef.current) size.nudge();
     });
 
     inFront
@@ -150,6 +169,8 @@ export function LabPage() {
         setMessage((now) => (now === asking ? hint : now));
         applySettings(engine);
         engine.showWetMap(wetMap);
+        fit();
+        fitted = `${canvas.clientWidth} x ${canvas.clientHeight}`;
         observer.observe(canvas);
         if (!platform.isInFront()) engine.rest(); // left while it was starting
         disconnect = connectInput(canvas, engine, () => brush.current, (now) => {
@@ -185,7 +206,7 @@ export function LabPage() {
       setStatus(anyWet ? `Wet, about ${Math.max(1, Math.ceil(secondsUntilDry))} s` : 'Dry');
     }, 500);
     const diary = setInterval(() => {
-      if (!engineRef.current || !platform.isInFront()) return;
+      if (!engineRef.current || gone || !platform.isInFront()) return;
       const seconds = Math.round((performance.now() - started) / 1000);
       log.still(`${doing.current}, ${seconds} s, ${strokes} strokes, ${engine.wetness().anyWet ? 'wet' : 'dry'}`);
     }, 2000);
@@ -197,6 +218,7 @@ export function LabPage() {
       clearTimeout(retry);
       cancelAnimationFrame(frame);
       clearInterval(timer);
+      size.stop();
       observer.disconnect();
       disconnect();
       engineRef.current = null;
@@ -225,7 +247,9 @@ export function LabPage() {
     toggleWetMap(false);
     setMessage('Testing. Leave it alone for five seconds.');
     doing.current = 'speed test';
+    log.add('speed test started');
     const result = await runSpeedTest(engine, page);
+    log.add('speed test finished');
     doing.current = 'painting';
     setSpeed(result);
     setBusy(false);
@@ -246,7 +270,9 @@ export function LabPage() {
     const wide = canvas.clientWidth >= 560;
     const middle = wide ? { x: canvas.clientWidth / 4 - 30, y: 0 } : { x: -40, y: -canvas.clientHeight / 2 + 150 };
     doing.current = `demo ${demo.name}`;
+    log.add(`${doing.current} started`);
     await demo.run(makeHand(engine, middle));
+    log.add(`${doing.current} finished`);
     doing.current = 'painting';
     setBusy(false);
   };

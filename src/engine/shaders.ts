@@ -359,6 +359,7 @@ uniform sampler2D W, P0, P1, P2, D0, D1, D2, paper, finished;
 uniform vec2 canvas, middle, pageSize;
 uniform float scale, cell, period;     // canvas pixels per page unit
 uniform vec3 desk;
+uniform float relief;
 uniform bool wetMap;
 out vec4 result;
 ${kubelkaMunk}
@@ -395,7 +396,7 @@ void main() {
   color = layerOver(a, b, c, color);
   // Light from the top left. Standing water hides the texture and shines a little.
   float film = smoothstep(0.05, 0.7, w.x);
-  color *= 1.0 + dot(bump.yz, vec2(0.05)) * (1.0 - 0.6 * film);
+  color *= 1.0 + dot(bump.yz, vec2(relief)) * (1.0 - 0.6 * film);
   color *= 1.0 - 0.05 * film;
   color = clamp(color, 0.0, 1.0);
   color = mix(color * 12.92, 1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, color));
