@@ -74,6 +74,11 @@ export interface Platform {
     /** Asks that nothing here is ever cleared to make room. False when that is not promised. */
     protect(): Promise<boolean>;
   };
+  /**
+   * Offers a file to other apps and to Photos. Works only right after a tap. `closed` means
+   * the person changed their mind.
+   */
+  share(file: File): Promise<'shared' | 'closed' | 'failed'>;
   /** Resolves to false when the browser refuses. */
   copyText(text: string): Promise<boolean>;
 }

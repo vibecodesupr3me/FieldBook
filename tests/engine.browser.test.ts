@@ -65,6 +65,134 @@ const paintSomething = () => {
 };
 
 describe('the engine in a browser', () => {
+  it('takes a picture that matches the screen, while paint and strokes wait', async () => {
+    const page = await openEngine();
+    const result = await page.evaluate(async () => {
+
+      const canvas = document.createElement('canvas');
+      const own = window.engineModule.createEngine({ auto: false });
+      // Two squares each way, and a part of one left over.
+      await own.start(canvas, { width: 230, height: 190, paper: 'rough' });
+      own.resize(230, 190, 3);
+      const at = (x: number, y: number) => ({ x, y, tilt: 0.8, azimuth: 0, speed: 200, time: 0 });
+      const paint = (paintId: string, [x, y]: [number, number], [toX, toY]: [number, number]) => {
+        own.beginStroke({ tool: paintId ? 'brush' : 'water', size: 50, mix: paintId ? [{ paintId, amount: 1 }] : [], water: 0.8, load: 0.6 }, at(x, y));
+        own.addSamples([at(toX, toY)]);
+        own.advance(1);
+        own.endStroke();
+      };
+      paint('rose', [-90, -70], [80, -50]);
+      paint('teal', [-60, 60], [90, 70]);
+      own.advance(60);
+      paint('', [-80, 0], [80, 10]); // wet bare paper
+      own.advance(30);
+
+      const points = async (source: Blob | HTMLCanvasElement) => {
+        const image = await createImageBitmap(source);
+        const copy = document.createElement('canvas');
+        [copy.width, copy.height] = [image.width, image.height];
+        const context = copy.getContext('2d')!;
+        context.drawImage(image, 0, 0);
+        return context.getImageData(0, 0, copy.width, copy.height);
+      };
+      /** Squares of eight pixels, because storing a picture as JPEG changes single ones. */
+      const apart = (a: ImageData, b: ImageData) => {
+        if (a.width !== b.width || a.height !== b.height) return 255;
+        let most = 0;
+        for (let y = 0; y + 8 <= a.height; y += 8) {
+          for (let x = 0; x + 8 <= a.width; x += 8) {
+            for (let c = 0; c < 3; c += 1) {
+              let sum = 0;
+              for (let i = 0; i < 64; i += 1) {
+                const place = ((y + (i >> 3)) * a.width + x + (i % 8)) * 4 + c;
+                sum += a.data[place]! - b.data[place]!;
+              }
+              most = Math.max(most, Math.abs(sum) / 64);
+            }
+          }
+        }
+        return most;
+      };
+      const take = async (options?: Parameters<typeof own.exportImage>[0], meanwhile = () => {}) => {
+        let over = false;
+        const made = own.exportImage(options).finally(() => (over = true));
+        meanwhile();
+        while (!over) {
+          own.advance(0);
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+        return made;
+      };
+
+      // The picture leaves out what only helps while painting, so take that off the screen.
+      own.setTuning({ wetShows: 0 });
+      own.advance(0);
+      const plain = await points(canvas);
+      own.setTuning({ wetShows: 1 });
+      own.advance(0);
+      const shown = await points(canvas);
+      own.showWetMap(true);
+      const whole = await take();
+      own.showWetMap(false);
+      own.advance(0);
+      const after = await points(canvas);
+
+      const area = { x: 30, y: -20, width: 120, height: 80 };
+      const some = await take({ area });
+      own.setTuning({ wetShows: 0 });
+      own.setView({ x: area.x, y: area.y, zoom: 1 });
+      own.resize(area.width, area.height, 3);
+      const close = await points(canvas);
+      own.setView({ x: 0, y: 0, zoom: 1 });
+      own.resize(230, 190, 3);
+      const small = await take({ longEdge: 115 });
+
+      // Strokes made meanwhile are painted afterwards. The second one would move the paint on.
+      own.advance(0);
+      const before = await points(canvas);
+      const last = await take({}, () => {
+        paint('indigo', [90, -60], [95, 60]);
+        paint('indigo', [-60, 0], [60, 0]);
+      });
+      own.advance(1);
+      return {
+        aids: apart(plain, shown),
+        whole: apart(await points(whole.file), plain),
+        size: [whole.width, whole.height, whole.file.type],
+        stood: apart(after, shown),
+        area: apart(await points(some.file), close),
+        areaSize: [some.width, some.height],
+        smallSize: [small.width, small.height],
+        steps: last.step - whole.step,
+        without: apart(await points(last.file), before),
+        withStroke: apart(await points(canvas), before),
+      };
+    });
+    expect(result).toMatchObject({
+      size: [690, 570, 'image/jpeg'], areaSize: [360, 240], smallSize: [115, 95], steps: 0, stood: 0,
+    });
+    expect(result.aids).toBeGreaterThan(8);
+    expect(result.withStroke).toBeGreaterThan(60);
+    expect(result.whole).toBeLessThan(4);
+    expect(result.area).toBeLessThan(4);
+    expect(result.without).toBeLessThan(4);
+    await page.close();
+  });
+
+  it('says so when a picture cannot be made, because the graphics went or the sheet was closed', async () => {
+    const page = await openEngine();
+    const result = await page.evaluate(async () => {
+      const { engine } = window;
+      const said = (made: Promise<unknown>) => made.then(() => 'made', (error: Error) => error.message);
+      const [first, second] = [said(engine.exportImage()), said(engine.exportImage())];
+      engine.advance(0);
+      engine.loseGraphics();
+      return [await first, await second, await said(engine.exportImage())];
+    });
+    expect(new Set(result)).toEqual(new Set(['The picture could not be made. Your painting is safe.']));
+    await page.close();
+  });
+
   it('neither makes nor loses paint while it flows, and stays within limits', async () => {
     const page = await openEngine();
     await page.evaluate(paintSomething);

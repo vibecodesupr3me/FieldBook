@@ -21,7 +21,7 @@
   touch-action: none;
 }
 
-.lab-problem {
+.lab-card {
   position: absolute;
   top: 14px;
   left: 14px;
@@ -31,8 +31,17 @@
   gap: 8px;
 }
 
-.lab .lab-problem .pill.main {
+.lab .lab-card .pill.main {
   background: var(--action);
+}
+
+/* Pressing and holding it offers to save it, if sharing should not work. */
+.lab-picture img {
+  display: block;
+  width: 100%;
+  max-height: 300px;
+  object-fit: contain;
+  -webkit-touch-callout: default;
 }
 
 /* Clear of the clock strip on the right and the bar at the bottom. */
@@ -167,6 +176,6 @@
   }
 }
 
-.lab .lab-problem .pill.light {
+.lab .lab-card .pill.light {
   box-shadow: inset 0 0 0 1.5px currentColor;
 }

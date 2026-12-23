@@ -79,6 +79,11 @@ The paint should behave like watercolor: it flows, blooms, dries, and layers. Th
 - Same version: closed fully twice with wet paint, the painting came back in 0.3 and 0.4 seconds, nothing damaged, nothing to paint again.
 - One return from another app with wet paint, after 17 seconds: the graphics stayed. The usable height went from 669 to 587 again.
 - Painting 63 frames a second (only 20 frames measured), while copying 60, slowest frame 35 ms. The speed test was not run.
+- Version 24, page upright (669 x 869), the first with the larger sheet: whole page wet 60 frames a second, slowest frame 37 ms. Painting 61, slowest 42 ms. Moving the page with two fingers 60, slowest 19 ms. While copying 59, slowest 58 ms.
+- Same version: the page was moved three times, and one of those was taken back because the Pencil landed right after it. The owner said nothing about grey bands or the color of the strip behind the clock.
+- Five returns from another app with wet paint, after 5 to 24 seconds: the graphics stayed each time. On the first one, sideways, the usable height went from 669 to 587 again.
+- Closed fully with wet paint twice, once for two hours: the painting came back in 0.4 seconds both times, nothing damaged.
+- The longest copy took 3.9 seconds. Undo used all of its 189 MB, and had 10 of 17 moments at hand. Undo itself was not tried in this version.
 
 ### What happens when the phone opens or closes
 

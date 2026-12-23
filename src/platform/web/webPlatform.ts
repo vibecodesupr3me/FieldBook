@@ -125,6 +125,25 @@ export const webPlatform: Platform = {
 
   files,
 
+  async share(file) {
+    const data = { files: [file] };
+    if (navigator.canShare?.(data)) {
+      try {
+        await navigator.share(data);
+        return 'shared';
+      } catch (error) {
+        return (error as Error).name === 'AbortError' ? 'closed' : 'failed';
+      }
+    }
+    // A computer puts it in the downloads.
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(file);
+    link.download = file.name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+    return 'shared';
+  },
+
   async copyText(text) {
     try {
       await navigator.clipboard.writeText(text);

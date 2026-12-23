@@ -294,6 +294,82 @@ describe('the lab', () => {
     await page.close();
   });
 
+  it('makes a picture to share, keeps one of each pause, and paints the recording again', async () => {
+    const page = await browser.open('engineModule', 'engine/index.ts');
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    await page.setViewportSize({ width: 470, height: 678 });
+    await page.addInitScript(() => {
+      const shared: File[] = [];
+      Object.assign(window, { shared, refuses: '' });
+      navigator.canShare = () => true;
+      navigator.share = async ({ files } = {}) => {
+        const { refuses } = window as unknown as { refuses: string };
+        if (refuses) throw new DOMException('no', refuses);
+        shared.push(...files!);
+      };
+    });
+    await page.goto(new URL('lab/index.html', page.url()).href);
+    await until(page, 'Dry. Saved', '.lab-status');
+    await page.mouse.move(120, 100);
+    await page.mouse.down();
+    await page.mouse.move(300, 160, { steps: 8 });
+    await page.mouse.up();
+    await page.getByRole('button', { name: 'Dry it' }).click();
+    const dry = await stillPicture(page);
+
+    // After a while without a stroke, a small picture for the replay is stored.
+    const pictures = () =>
+      page.evaluate(
+        () =>
+          new Promise<number>((resolve) => {
+            const open = indexedDB.open('field-book');
+            open.onsuccess = () => {
+              const names = open.result.transaction('files').objectStore('files').getAllKeys();
+              names.onsuccess = () => {
+                open.result.close();
+                resolve(names.result.filter((name) => String(name).includes('/replay/pictures/')).length);
+              };
+            };
+          }),
+      );
+    expect(await pictures()).toBe(0);
+    for (const start = Date.now(); (await pictures()) === 0 && Date.now() - start < 30_000; ) await page.waitForTimeout(500);
+    expect(await pictures()).toBe(1);
+
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('button', { name: 'What I see' }).click();
+    const card = page.getByRole('dialog');
+    await card.waitFor({ timeout: 60_000 });
+    expect(await card.innerText()).toContain('1410 x 2034');
+    const share = card.getByRole('button', { name: 'Share or save' });
+    await share.click();
+    const shared = await page.evaluate(() =>
+      (window as unknown as { shared: File[] }).shared.map(({ name, type, size }) => ({ name, type, size })),
+    );
+    expect(shared).toMatchObject([{ name: expect.stringMatching(/^Field Book \d{4}-\d\d-\d\d\.jpg$/), type: 'image/jpeg' }]);
+    expect(shared[0]!.size).toBeGreaterThan(20_000);
+    const refuse = (name: string) => page.evaluate((refuses) => void Object.assign(window, { refuses }), name);
+    await refuse('AbortError'); // closed the sheet without choosing
+    await share.click();
+    expect(await card.getByRole('alert').count()).toBe(0);
+    await refuse('NotAllowedError');
+    await share.click();
+    await card.getByRole('alert').waitFor();
+    await card.getByRole('button', { name: 'Close' }).click();
+
+    // Stopped halfway, and then to the end. The painting is back each time.
+    await page.getByRole('button', { name: 'Check recording' }).click();
+    await page.getByRole('button', { name: 'Stop' }).click();
+    await until(page, 'The check was stopped.', '.lab-panel > [role=status]');
+    expect(await stillPicture(page)).toBe(dry);
+    await page.getByRole('button', { name: 'Check recording' }).click();
+    await until(page, 'The recording paints exactly the same picture.', '.lab-panel > [role=status]');
+    expect(await stillPicture(page)).toBe(dry);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
   it('never paints a speed test on the painting, not even when the graphics are refused', async () => {
     const page = await browser.open('engineModule', 'engine/index.ts');
     await page.setViewportSize({ width: 470, height: 678 });

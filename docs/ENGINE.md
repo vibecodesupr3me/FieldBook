@@ -31,7 +31,7 @@ A starting point, not an order. If something better fits the phone, explain why 
 
 ## Contract
 
-`src/engine/types.ts` holds the part built so far; the rest below is still to come. The interface uses only this. Change it when there is a good reason, and update this file when you do.
+All of it is built. `src/engine/types.ts` has the details. The interface uses only this. Change it when there is a good reason, and update this file when you do.
 
 ```ts
 type PaperKind = 'smooth' | 'cold' | 'rough';
@@ -78,8 +78,11 @@ interface WatercolorEngine {
   history(): History;                                // how far both can go, and whether it is painting something again
 
   // Saving goes through `copyTo`, see below.
-  load(saved: SavedPainting): Promise<number>;       // on a sheet that was just started, as large or larger; gives the steps painted again
-  exportImage(options: { longEdge: number }): Promise<Blob>;
+  load(saved: SavedPainting, watch?: (done: number) => void): Promise<number>; // on a sheet that was just started, as large or larger; gives the steps painted again
+  exportImage(options?: {
+    longEdge?: number;                               // pixels; without it, as sharp as the painting is
+    area?: { x: number; y: number; width: number; height: number }; // page units around the middle; without it, the whole sheet
+  }): Promise<Picture>;                              // the file, its size, and the step before which it was taken
 
   stop(): void;
 }
@@ -91,7 +94,7 @@ The mixing area on screens 10 and 11 is a second, small engine on its own canvas
 
 ## Recording
 
-Record every stroke with its samples, brush and timing, plus a small picture at each saved stage. Replay (Phase 5) depends on it, and adding it later would leave old pages without a replay. Store the engine version with each recording.
+Record every stroke with its samples, brush and timing, plus a small picture at each saved stage. Replay (Phase 5) depends on it, and adding it later would leave old pages without a replay. Store the engine version with each recording. Built in version 25, see "The recording" below.
 
 ## Performance targets on the Duo
 
@@ -183,7 +186,7 @@ Passed on the Duo in version 23.
 
 ## The sheet, zoom and moving
 
-New in version 24, **not tested on the Duo yet**.
+Passed on the Duo in version 24.
 
 - Every sheet is 951 x 934 from the start (`drawingSize.ts`), so it fills the phone closed, open and upright. The phone then only shows more or less of the same sheet, and nothing has to grow while there is wet paint on it. It takes 38% more cells than before, and about 46 MB more graphics memory.
 - Paper bumps, grain, `ways` and all chances are placed from the middle of the page (`origin` in the shaders), so a sheet of another size has the same paper under the painting. A test paints on two sizes and compares. **Anything new that depends on the place on the page must subtract `origin`.**
@@ -192,3 +195,29 @@ New in version 24, **not tested on the Duo yet**.
 - A finger that may paint waits a tenth of a second for a second finger. The Pencil never waits.
 - Brush size and speed count in page units, so zoomed in the brush looks larger, as a real one would.
 - A moved or zoomed page is drawn whole. Otherwise only the wet parts are drawn anew.
+
+## Taking a picture
+
+New in version 25, **not tested on the Duo yet**.
+
+- `exportImage` draws the painting anew, sharper or smaller than the screen. A whole sheet at full detail is 2853 x 2802 pixels, three for a page unit. More would only be larger, not sharper.
+- That is far more than the Duo has drawn or read at once. So `picture.ts` draws squares of 512 x 512 pixels and reads them in parts of 262 KB, no larger than the pieces saving reads, one in a frame. A whole sheet takes about two and a half seconds at 60 frames a second.
+- Paint and strokes wait meanwhile, or wet paint would not fit together where two squares meet. Strokes made in that time are painted afterwards.
+- It leaves out the wet map and the cool tone of wet bare paper. Both only help while painting.
+- The file is a JPEG at 95% quality, made on a canvas that is kept off the graphics chip. When the graphics are lost or the sheet is closed, whoever asked for the picture is told so.
+- iOS shares a file only right after a tap, and making the picture takes longer than that. So the picture is shown first, with its own button to share it (`platform.share`).
+
+## The recording
+
+New in version 25, **not tested on the Duo yet**.
+
+- Every action since the first stroke stays with the painting, also what was undone. `keeper.ts` used to throw away what no copy needed any more; now it packs that and puts it under `replay/strokes/`. `openRecording` gives all of it, in order.
+- `recording.ts` packs a point of the Pencil in 24 bytes. That is about 8 KB for a second of painting, so about 5 MB for ten minutes without lifting the Pencil.
+- Points are rounded to how they are stored *before* they are painted (`storable`). Otherwise the replay would paint a slightly different picture.
+- Each stroke has the time of day it began, for the times on screen 16. Steps count only while something is wet or being painted.
+- **Raise `engineVersion` in `recording.ts` whenever the same strokes would paint another picture than before.** Each stretch of a recording says which version painted it and on which sheet. After such a change, a replay of an older painting no longer matches it exactly.
+- When nothing was painted for six seconds, `/lab` stores a picture of 512 pixels under `replay/pictures/`, with its step. These are the stages of screen 16, and what is left to show if a later engine paints differently.
+- To play it: `pathOf` takes out what was undone, and `load` on an empty sheet paints it, with `watch` to look on.
+- Painting again runs at most two steps in a frame, so twice as fast as it was painted. **For Phase 5:** going straight to a late stage of a long painting would take minutes. It will need whole copies of the page at some stages, or patience.
+- Paintings from before version 25 have no recording, because their first strokes are gone.
+- "Check recording" in the lab paints the recording on an empty sheet and compares it with the painting. In Chrome both are exactly the same. On the Duo that is **not known** yet.

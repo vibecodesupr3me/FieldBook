@@ -86,7 +86,14 @@ export interface Piece {
 /** Something that changes the painting. */
 export type Deed =
   /** `moment` is the number of the moment just before it, for undo. */
-  | { kind: 'begin'; brush: BrushState; first: PenSample; moment?: number }
+  | {
+      kind: 'begin';
+      brush: BrushState;
+      first: PenSample;
+      moment?: number;
+      /** The time of day, in milliseconds since 1970. Only for the replay. */
+      at?: number;
+    }
   | { kind: 'add'; samples: PenSample[] }
   | { kind: 'end' }
   | { kind: 'dry' }
@@ -152,6 +159,16 @@ export interface CopyReceiver {
   end(): Promise<void>;
 }
 
+/** A picture of the painting, to look at or to share. */
+export interface Picture {
+  file: Blob;
+  /** Pixels. */
+  width: number;
+  height: number;
+  /** The step before which it was taken. */
+  step: number;
+}
+
 export interface EngineOptions {
   /** Where copies of the painting go. Without it nothing is read back. */
   copyTo?: CopyReceiver;
@@ -174,9 +191,10 @@ export interface WatercolorEngine {
   ): Promise<void>;
   /**
    * Puts a painting back on a sheet that was just started, and paints again what was done
-   * after the copy. Shows plain paper until then. Resolves to the number of steps that took.
+   * after the copy. Shows plain paper until then, or with `watch` how the painting comes
+   * about. That one hears how much is done, from 0 to 1. Resolves to the number of steps.
    */
-  load(saved: SavedPainting): Promise<number>;
+  load(saved: SavedPainting, watch?: (done: number) => void): Promise<number>;
   /** The canvas changed size. Never touches the painting. */
   resize(width: number, height: number, pixelRatio: number): void;
   /** Which page point sits in the middle of the canvas, and how large. Never touches the painting. */
@@ -199,6 +217,16 @@ export interface WatercolorEngine {
   history(): History;
   /** Three bands over the picture: shiny, damp, nearly dry. */
   showWetMap(on: boolean): void;
+  /**
+   * A picture of the painting as it is now, without the wet map and the tone of wet paper.
+   * Paint and strokes wait until it is taken, about two seconds for a whole sheet. `longEdge`
+   * is in pixels; without it, the picture is as sharp as the painting is. `area` is the part
+   * to show, in page units around the middle `x`, `y`; without it, the whole sheet.
+   */
+  exportImage(options?: {
+    longEdge?: number;
+    area?: { x: number; y: number; width: number; height: number };
+  }): Promise<Picture>;
 
   /**
    * Call when the app goes to the background: finishes the work in hand, then

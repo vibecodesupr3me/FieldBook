@@ -33,6 +33,17 @@ export function pathOf(log: readonly Action[]): { path: Replay[]; whole: boolean
   }
 }
 
+/** How many steps it takes to do this again, from step `from` on. */
+export function stepsIn(path: readonly Replay[], from: number, until: number): number {
+  let all = 0;
+  let step = from;
+  for (const one of path) {
+    all += Math.max(0, one.step - step);
+    step = one.kind === 'skip' ? one.to : Math.max(step, one.step);
+  }
+  return all + Math.max(0, until - step);
+}
+
 export interface Moment<Snapshot> {
   id: number;
   step: number;

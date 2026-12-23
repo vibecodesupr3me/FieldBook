@@ -142,7 +142,21 @@ function makeTools(sheet: { width: number; height: number; paper: 'cold' }) {
     return { many, most };
   };
 
-  return { memory, open, breathe, perform, line, apart };
+  /** Paints everything that was recorded on an empty sheet, until this step. */
+  async function replay(stored: Stored, until: number) {
+    const { actions } = (await window.keeperModule.openRecording(memory(stored)))!;
+    const { path } = window.engineModule.pathOf([...actions, { kind: 'end', step: until }]);
+    const { engine, canvas } = await open(null);
+    let watched = 0;
+    await engine.load({ size: sheet, state: null, pieces: [], actions: path }, (done) => (watched = done));
+    engine.advance(0);
+    if (watched < 0.98 || watched > 1) throw new Error(`Watched ${watched} of it.`);
+    const picture = canvas.toDataURL();
+    engine.stop();
+    return picture;
+  }
+
+  return { memory, open, breathe, perform, line, apart, replay };
 }
 
 async function openPage(): Promise<Page> {
@@ -254,9 +268,16 @@ describe('bringing a painting back', () => {
         }
         const { anyWet, secondsUntilDry } = sheet.engine.wetness();
         const wet = sheet.canvas.toDataURL();
+        let replayed = '';
+        if (stored) {
+          await sheet.keeper!.close();
+          const packed = [...stored.keys()].filter((name) => name.includes('/replay/strokes/')).length;
+          if (packed < 1) log.push('BAD: nothing was packed');
+          replayed = await window.tools.replay(stored, end);
+        }
         sheet.engine.dryNow();
         sheet.engine.advance(200);
-        return { log, wet, dry: sheet.canvas.toDataURL(), anyWet, secondsUntilDry, older, left: plan.length, mostAgain };
+        return { log, wet, dry: sheet.canvas.toDataURL(), replayed, anyWet, secondsUntilDry, older, left: plan.length, mostAgain };
       };
       const calm = await run(null);
       const stormy = await run(new Map());
@@ -267,13 +288,14 @@ describe('bringing a painting back', () => {
         mostAgain: stormy.mostAgain,
         wetSame: calm.wet === stormy.wet,
         drySame: calm.dry === stormy.dry,
+        replaySame: calm.wet === stormy.replayed,
         wasWet: calm.anyWet && calm.wet !== calm.dry,
         time: calm.secondsUntilDry === stormy.secondsUntilDry,
       };
     }, undoing);
     console.log(result.log.join('\n'));
     expect(result, result.log.join('\n')).toMatchObject({
-      left: 0, wetSame: true, drySame: true, wasWet: true, time: true,
+      left: 0, wetSame: true, drySame: true, replaySame: true, wasWet: true, time: true,
     });
     expect(result.log.join()).not.toContain('BAD');
     expect(result.mostAgain).toBeGreaterThan(0);

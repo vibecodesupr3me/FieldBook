@@ -15,10 +15,12 @@ import { demos, makeHand, type Demo } from './demos';
 import { FrameMeter } from './frameMeter';
 import { drawingRatio, page } from './drawingSize';
 import { LabLog } from './labLog';
-import { Keeper, openLast } from '../keeper';
+import { Keeper, openLast, openRecording } from '../keeper';
 import { settle } from '../settle';
 import { home, onPaper, type View } from '../view';
 import { connectInput } from './paintInput';
+import { PictureCard, type Taken } from './PictureCard';
+import { checkRecording } from './recordingCheck';
 import {
   buildLabReport, labVersion, readDesk, sliders, startSettings, tools, writeDesk,
 } from './settings';
@@ -46,6 +48,10 @@ const nowhere = (): CopyReceiver => {
 };
 /** `last` is the stored painting, `new` takes its place, and `test` leaves it alone. */
 type SheetKind = 'last' | 'new' | 'test';
+/** A pause this long is a stage for the replay, in milliseconds. */
+const stagePause = 6000;
+/** Pixels along the long side of a stage's picture. */
+const stageSize = 512;
 /** After losing the graphics this often in a minute, the person decides what happens. */
 const mostRecoveries = 2;
 const swatches = import.meta.glob<string>('../../../design/assets/swatch-*.webp', {
@@ -82,6 +88,10 @@ export function LabPage() {
   const triesLeft = useRef([...patience]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
+  const [making, setMaking] = useState(false); // a picture
+  const [picture, setPicture] = useState<Taken | null>(null);
+  const [checking, setChecking] = useState<number | null>(null); // how much of the recording is painted, in percent
+  const changed = useRef(0); // when the painting changed last, or 0 when its stage is kept
   const [history, setHistory] = useState<Pick<History, 'back' | 'forward'>>({ back: 0, forward: 0 });
   const [speed, setSpeed] = useState<SpeedResult | null>(null);
   const meter = useRef(new FrameMeter());
@@ -137,6 +147,7 @@ export function LabPage() {
     if (!engine) return;
     const start = performance.now();
     engine[way]();
+    changed.current = start;
     undone.current[way] += 1;
     const again = engine.history().working;
     const follow = () => {
@@ -218,7 +229,10 @@ export function LabPage() {
       },
     });
     newest.current = engine;
-    if (sheet.kind === 'new') viewRef.current = home;
+    if (sheet.kind === 'new') {
+      viewRef.current = home;
+      changed.current = 0;
+    }
     setStatus(''); // not known until the sheet is ready
     lookBack();
     let retry: ReturnType<typeof setTimeout> | undefined;
@@ -267,6 +281,7 @@ export function LabPage() {
       moveMeter.current.pause();
       inUse = now;
       if (now) cameBack = performance.now();
+      if (now && changed.current) changed.current = cameBack; // leave the graphics in peace first
       if (now) engine.wake();
       else {
         keeper?.flush();
@@ -335,7 +350,10 @@ export function LabPage() {
               strokes += 1;
               strokeTime = performance.now();
             }
-            if (!now) meter.current.pause();
+            if (!now) {
+              meter.current.pause();
+              changed.current = performance.now();
+            }
             lookBack();
           },
           onMoving: (now, hand) => {
@@ -377,6 +395,15 @@ export function LabPage() {
       const { anyWet, secondsUntilDry } = engine.wetness();
       const wet = engine.history().working ? 'Painting it again' : anyWet ? `Wet, about ${Math.max(1, Math.ceil(secondsUntilDry))} s` : 'Dry';
       setStatus(`${wet}. ${keeper?.status() ?? 'Test'}.`);
+      if (
+        keeper?.recorded && changed.current && performance.now() - changed.current > stagePause &&
+        !painting && !moving && platform.isInFront() && !engine.history().working
+      ) {
+        changed.current = 0;
+        engine.exportImage({ longEdge: stageSize })
+          .then((stage) => keeper.keepStage(stage))
+          .catch((error: unknown) => log.add(`no picture for the replay: ${String(error)}`));
+      }
     }, 500);
     const diary = setInterval(() => {
       if (!engineRef.current || gone || !platform.isInFront()) return;
@@ -436,6 +463,70 @@ export function LabPage() {
     setMessage(
       `Whole page wet: ${result.wholePageWet?.perSecond ?? 0} frames a second. Now paint a little, then copy the results.`,
     );
+  };
+
+  const check = async () => {
+    const painted = engineRef.current;
+    if (!painted) return;
+    if (!keeperRef.current?.recorded) {
+      setMessage('This painting began before version 25, so its strokes were not recorded. Start a new sheet, paint a little, and try again.');
+      return;
+    }
+    setBusy(true);
+    toggleWetMap(false);
+    setChecking(0);
+    doing.current = 'recording check';
+    log.add(`${doing.current} started`);
+    let engine: WatercolorEngine | null = null;
+    let result = 'The check was stopped.';
+    try {
+      const painting = await painted.exportImage({ longEdge: Math.max(page.width, page.height) });
+      engine = await openSheet('test');
+      const recording = engine && (await openRecording(platform.files));
+      if (engine && recording) {
+        const start = performance.now();
+        const { steps, most, share } = await checkRecording(engine, recording, painting, (done) => setChecking(Math.floor(done * 100)));
+        const strokes = recording.actions.filter(({ kind }) => kind === 'begin').length;
+        log.add(
+          `recording: ${strokes} strokes, ${steps} steps in ${((performance.now() - start) / 1000).toFixed(1)} s, ${(share * 100).toFixed(2)}% of the points differ, by ${most} of 255 at most`,
+        );
+        result = most === 0
+          ? 'The recording paints exactly the same picture.'
+          : `The recording paints it a little differently: ${(share * 100).toFixed(1)}% of the points, by ${most} of 255 at most.`;
+      }
+    } catch (error) {
+      log.add(`recording check cut short: ${String(error)}`);
+    }
+    doing.current = 'painting';
+    setChecking(null);
+    // Otherwise the painting is on its way back already.
+    if (engine && engineRef.current === engine) await openSheet('last');
+    setBusy(false);
+    setMessage(result);
+  };
+
+  const takePicture = async (whole: boolean) => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const { clientWidth, clientHeight } = canvasRef.current!;
+    const { x, y, zoom } = viewRef.current;
+    const seen = { x, y, width: clientWidth / zoom, height: clientHeight / zoom };
+    setMaking(true);
+    setMessage('Making the picture.');
+    const start = performance.now();
+    try {
+      const { file, width, height } = await engine.exportImage(whole ? {} : { area: seen });
+      const day = new Date();
+      const two = (value: number) => String(value).padStart(2, '0');
+      const name = `Field Book ${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}.jpg`;
+      log.add(`picture ${width} x ${height}, ${(file.size / 1e6).toFixed(1)} MB, ${((performance.now() - start) / 1000).toFixed(1)} s`);
+      setPicture({ file: new File([file], name, { type: file.type }), width, height });
+      setMessage(hint);
+    } catch (error) {
+      log.add(`no picture: ${String(error)}`);
+      setMessage(error instanceof Error ? error.message : String(error));
+    }
+    setMaking(false);
   };
 
   const showDemo = async (demo: Demo) => {
@@ -517,7 +608,7 @@ export function LabPage() {
     <main className="lab">
       <canvas key={sheet.number} ref={canvasRef} aria-label="Paper" />
       {problem && (
-        <div className="card lab-problem" role="alert">
+        <div className="card lab-card" role="alert">
           <p>{problem.message}</p>
           <button className="pill main" onClick={startAgain}>
             Bring my painting back
@@ -547,6 +638,15 @@ export function LabPage() {
           </p>
         </div>
       )}
+      {picture && !problem && <PictureCard picture={picture} onClose={() => setPicture(null)} />}
+      {checking !== null && !problem && (
+        <div className="card lab-card">
+          <p role="status">Painting it again from the recording: {checking}%</p>
+          <button className="pill light" onClick={() => void openSheet('last')}>
+            Stop
+          </button>
+        </div>
+      )}
       {hidden ? (
         <div className="lab-actions lab-show" inert={busy}>
           <button className="pill" onClick={() => setHidden(false)}>
@@ -558,6 +658,16 @@ export function LabPage() {
         <section className="lab-panel" inert={busy}>
           {more && (
             <div className="lab-settings">
+              <h2>A picture to keep or send</h2>
+              <p>Of your painting as it is now. To choose a part, zoom in on it first.</p>
+              <div className="lab-actions two">
+                <button className="pill" disabled={making} onClick={() => takePicture(true)}>
+                  Whole sheet
+                </button>
+                <button className="pill" disabled={making} onClick={() => takePicture(false)}>
+                  What I see
+                </button>
+              </div>
               <h2>See the seven behaviors</h2>
               <p>Each one starts a new sheet, which replaces your painting. Then watch it dry, about a minute.</p>
               <div className="lab-actions two">
@@ -604,8 +714,9 @@ export function LabPage() {
               </button>
               <h2>Tests</h2>
               <p>
-                Both leave your painting as it was. The crash test takes the graphics away on purpose;
-                your painting should come back by itself.
+                They leave your painting as it was. The crash test takes the graphics away on purpose;
+                your painting should come back by itself. Check recording paints it again from the
+                stored strokes, and compares the two.
               </p>
               <div className="lab-actions two">
                 <button className="pill" onClick={test}>
@@ -619,6 +730,9 @@ export function LabPage() {
                   }}
                 >
                   Crash test
+                </button>
+                <button className="pill" onClick={check}>
+                  Check recording
                 </button>
                 <button className="pill" onClick={copy}>
                   Copy results
@@ -660,7 +774,13 @@ export function LabPage() {
             ))}
           </div>
           <div className="lab-actions four">
-            <button className="pill" onClick={() => engineRef.current?.dryNow()}>
+            <button
+              className="pill"
+              onClick={() => {
+                engineRef.current?.dryNow();
+                changed.current = performance.now();
+              }}
+            >
               Dry it
             </button>
             <button className="pill" aria-pressed={wetMap} onClick={() => toggleWetMap(!wetMap)}>
