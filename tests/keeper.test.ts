@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Action, EngineState, Piece, Replay } from '../src/engine';
+import { engineVersion } from '../src/engine/recording';
 import { Keeper, openLast, openRecording, type Sheet } from '../src/ui/keeper';
 
 const sheet: Sheet = { width: 200, height: 150, paper: 'rough' };
@@ -390,7 +391,7 @@ describe('keeping a painting', () => {
     await copy(keeper, 1700, [1], [[5, 3]]);
     act(keeper, end(1800));
     await keeper.close();
-    expect(await openRecording(files)).toEqual({ sheet, engines: [1], actions: done });
+    expect(await openRecording(files)).toEqual({ sheet, engines: [engineVersion], actions: done });
     const names = [...kept.keys()];
     expect(names.filter((name) => name.includes('/replay/strokes/')).length).toBeGreaterThan(1);
     const [stage] = names.filter((name) => name.includes('/replay/pictures/')).map((name) => kept.get(name));

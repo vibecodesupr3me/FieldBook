@@ -9,6 +9,7 @@ import {
   type PaperKind,
   type Tool,
   type WatercolorEngine,
+  engineVersion,
 } from '../../engine';
 import { platform } from '../../platform';
 import { demos, makeHand, type Demo } from './demos';
@@ -486,13 +487,14 @@ export function LabPage() {
       if (engine && recording) {
         const start = performance.now();
         const { steps, most, share } = await checkRecording(engine, recording, painting, (done) => setChecking(Math.floor(done * 100)));
+        const older = recording.engines.some((version) => version !== engineVersion);
         const strokes = recording.actions.filter(({ kind }) => kind === 'begin').length;
         log.add(
-          `recording: ${strokes} strokes, ${steps} steps in ${((performance.now() - start) / 1000).toFixed(1)} s, ${(share * 100).toFixed(2)}% of the points differ, by ${most} of 255 at most`,
+          `recording: ${strokes} strokes, ${steps} steps in ${((performance.now() - start) / 1000).toFixed(1)} s, ${(share * 100).toFixed(2)}% of the points differ, by ${most} of 255 at most${older ? ', partly painted by an older version' : ''}`,
         );
         result = most === 0
           ? 'The recording paints exactly the same picture.'
-          : `The recording paints it a little differently: ${(share * 100).toFixed(1)}% of the points, by ${most} of 255 at most.`;
+          : `The recording paints it a little differently: ${(share * 100).toFixed(1)}% of the points, by ${most} of 255 at most.${older ? ' That is normal here, because an older version of the app painted some of it.' : ''}`;
       }
     } catch (error) {
       log.add(`recording check cut short: ${String(error)}`);

@@ -6,7 +6,7 @@ import type { Action, PenSample } from './types';
  * Raise this whenever the same strokes would paint another picture than before. It is stored
  * with every recording, so a replay knows whether it can still match the painting.
  */
-export const engineVersion = 1;
+export const engineVersion = 2;
 
 type With<Kind> = Extract<Action, { kind: Kind }>;
 type Short =

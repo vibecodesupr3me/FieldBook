@@ -286,6 +286,63 @@ describe('the engine in a browser', () => {
     await page.close();
   });
 
+  it('keeps the ends of strokes rounder than their sides, so they get no square corners', async () => {
+    const page = await browser.open('engineModule', 'engine/index.ts');
+    const result = await page.evaluate(async () => {
+      const canvas = document.createElement('canvas');
+      const own = window.engineModule.createEngine({ auto: false });
+      const [width, height] = [640, 260];
+      await own.start(canvas, { width, height, paper: 'smooth' });
+      own.resize(width, height, 1);
+      own.setTuning({ relief: 0 });
+      const strokes: { x: number; from: number; to: number }[] = [];
+      for (const from of [38, 168]) for (let i = 0; i < 8; i += 1) strokes.push({ x: 40 + i * 80, from, to: from + 54 });
+      for (const { x, from, to } of strokes) {
+        const at = (y: number) => ({
+          x: x - width / 2, y: y - height / 2, tilt: 0.8, azimuth: 0, speed: 200, time: 0,
+        });
+        own.beginStroke({ tool: 'brush', size: 60, mix: [{ paintId: 'indigo', amount: 1 }], water: 0.7, load: 0.6 }, at(from));
+        own.addSamples([1, 2, 3, 4, 5, 6].map((i) => at(from + ((to - from) * i) / 6)));
+        own.endStroke();
+        own.advance(1);
+      }
+      const copy = document.createElement('canvas');
+      Object.assign(copy, { width, height });
+      const context = copy.getContext('2d')!;
+      context.drawImage(canvas, 0, 0);
+      own.stop();
+      const { data } = context.getImageData(0, 0, width, height);
+
+      /** How far the paint reaches from here in this direction. */
+      const reach = (x: number, y: number, angle: number) => {
+        let far = 10;
+        const painted = () => {
+          const place = Math.round(y + Math.sin(angle) * far - 0.5) * width + Math.round(x + Math.cos(angle) * far - 0.5);
+          return data[place * 4]! < 170;
+        };
+        while (far < 45 && painted()) far += 0.25;
+        return far;
+      };
+      const spread = (list: number[]) => {
+        const mean = list.reduce((sum, one) => sum + one, 0) / list.length;
+        return Math.sqrt(list.reduce((sum, one) => sum + (one - mean) ** 2, 0) / list.length);
+      };
+      const sides: number[] = [];
+      const ends: number[] = [];
+      for (const { x, from, to } of strokes) {
+        for (let y = from + 4; y < to - 4; y += 2) sides.push(reach(x, y, 0), reach(x, y, Math.PI));
+        for (let turn = -0.8; turn <= 0.8; turn += 0.08) {
+          ends.push(reach(x, to, Math.PI / 2 + turn), reach(x, from, -Math.PI / 2 + turn));
+        }
+      }
+      return { sides: spread(sides), ends: spread(ends) };
+    });
+    expect(result.sides).toBeGreaterThan(1.4); // edges still look made by hand
+    expect(result.ends).toBeGreaterThan(0.4);
+    expect(result.ends).toBeLessThan(result.sides * 0.65);
+    await page.close();
+  });
+
   it('says so when a picture cannot be made, because the graphics went or the sheet was closed', async () => {
     const page = await openEngine();
     const result = await page.evaluate(async () => {
