@@ -17,10 +17,23 @@ The paint should behave like watercolor: it flows, blooms, dries, and layers. Th
 ## The device
 
 - iPhone Duo. Inner display 7.6 inches, 1878 x 2670 pixels. Outer display 5.4 inches, 1398 x 2034 pixels.
-- The designs assume a scale of 3, which gives 890 x 626 open (landscape), 626 x 890 half folded (portrait) and 466 x 678 closed. **These are estimates.** Phase 0 measures the real sizes. Lay out from the space available, never from the device name.
+- Usable sizes, measured in Phase 0 from the Home Screen: **466 x 678 closed** and **951 x 669 open** (landscape). Open and turned upright should be 669 x 951 (not measured). Lay out from the space available, never from the device name.
+- The design pictures were drawn at 890 x 626 open and 626 x 890 half folded, so the real open screen has about 7% more room each way.
+- One layout unit is close to the same physical size on both screens (about 152 to the inch), so keeping a painting's size in units keeps its physical size.
 - Apple Pencil (USB-C): tilt, no pressure, no squeeze, no double-tap.
-- Safari's fold features (Device Posture and Viewport Segments) were still opt-in experimental flags in iOS 27.1. Use them if present, but every fold behavior needs a button that works without them.
+- Safari reports no fold features (Device Posture and Viewport Segments) in version 27.3. Half folding looks exactly like open: same size, no event. Opening and closing do change the size. Use the fold features if they appear, but every fold behavior needs a button that works without them.
 - Installed to the Home Screen as a PWA, so it runs without browser bars.
+
+### Measured on the Duo in Phase 0 (Safari 27.3)
+
+- Opening and folding did not reload the page, and the scribbles stayed.
+- When open, Safari still reports the closed `screen` size (466 x 678) and a pixel ratio of 3. The panel has about 2.8 pixels per unit, so a canvas at ratio 3 draws slightly more than the screen shows. Use the window size, never `screen`.
+- Pencil: 317 to 378 points per second, in 89 to 98 events per second. No strokes were cut short.
+- Tilt runs from 0 (upright) to 74 degrees (as flat as it goes), read off the page by the owner. Direction of lean is **not confirmed**: only one was seen.
+- No touches arrived while the Pencil was down. Either Safari held them back or no palm was resting.
+- Safe edges are right 84, bottom 34, both closed and open. Screenshots confirm the right one: the clock, battery and signal sit in a strip on the right side, not along the top. Closed they are 87 to 147 units down, open 23 to 105 units down. Buttons and text stay out of the strip, which leaves 382 units of width closed and 867 open. Paper may run underneath it.
+- The open height is not constant. It was 669 when recorded, but a later screenshot shows 587, with an empty band of 82 across the top. The cause is **not known**. Layouts must work at both heights.
+- WebGL2 works, with drawing to 16-bit and 32-bit float textures, filtering and blending. Largest texture 16384. The graphics context was not lost when folding.
 
 ### What happens when the phone opens or closes
 
@@ -32,9 +45,9 @@ The paint should behave like watercolor: it flows, blooms, dries, and layers. Th
 
 - Pencil paints. Tilt sets stroke width: upright is a fine line, leaning over is a wide wash. Speed sets dryness: a fast stroke skips over the paper texture.
 - The brush carries a load of paint and water. Both run down as you paint.
-- One finger does nothing on the page unless "Finger paints with water" is on. Two fingers pan and zoom.
+- Once the app has sensed a Pencil, one finger does nothing on the page unless "Finger paints with water" is on. Two fingers pan and zoom.
 - Safari may not deliver Pencil and touch at the same time, so do not design anything that needs both at once.
-- With no Pencil, a finger or mouse paints at a medium tilt. This is also how it is tested on a computer.
+- Until the app first senses a Pencil, a finger paints at a medium tilt. A mouse always does. This is also how it is tested on a computer.
 
 ## Look
 
