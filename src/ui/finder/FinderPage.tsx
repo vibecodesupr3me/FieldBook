@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { createEngine, GraphicsProblem } from '../../engine';
 import { platform } from '../../platform';
 import { drawingRatio, page } from '../lab/drawingSize';
-import { parse, plan, record, report, shortPauses, startAt, tries, type Progress } from './plan';
+import { parse, plan, record, report, pauses, startAt, type Progress } from './plan';
 
-const key = 'field-book.crash-finder-3';
+const key = 'field-book.crash-finder-4';
 /** Says that this page was loaded by the finder itself, right after a good stroke. */
 const againKey = 'field-book.crash-finder-again';
 /** Then the page loads again, because Safari keeps old drawing areas for a while. */
@@ -18,25 +18,25 @@ type Outcome = { kind: 'good' } | { kind: 'left' } | { kind: 'refused' } | { kin
 
 /** Opens a new sheet and makes one stroke, as close to a real one as possible. */
 async function firstStroke(canvas: HTMLCanvasElement, at: number, turn: number): Promise<Outcome> {
-  const { trial, small, pause = shortPauses[turn % shortPauses.length]! } = plan[at]!;
+  const { settle } = plan[at]!;
+  const pause = pauses[turn % pauses.length]!;
   let crash = '';
   let left = !platform.isInFront();
   const stopWatching = platform.onFrontChange((now) => (left ||= !now));
   const engine = createEngine({
-    trial,
+    settle,
     onProblem: () => (crash ||= engine.workReport().slice(1).join('; ')),
   });
   try {
-    const sheet = small ? { width: page.width / 2, height: page.height / 2 } : page;
-    await engine.start(canvas, { ...sheet, paper: 'cold' });
+    await engine.start(canvas, { ...page, paper: 'cold' });
     const { clientWidth: width, clientHeight: height } = canvas;
     engine.resize(width, height, drawingRatio({ width, height }, window.devicePixelRatio));
     await wait(pause);
     // The Pencil reports about eight points a frame.
     const points = 45 * 8;
     const point = (i: number) => ({
-      x: sheet.width * (0.35 * (i / points) - 0.05),
-      y: sheet.height * 0.3 * Math.sin((i / points) * 5),
+      x: page.width * (0.35 * (i / points) - 0.05),
+      y: page.height * 0.3 * Math.sin((i / points) * 5),
       tilt: 0.7,
       azimuth: 0,
       speed: 450,
@@ -52,7 +52,10 @@ async function firstStroke(canvas: HTMLCanvasElement, at: number, turn: number):
       engine.addSamples(Array.from({ length: 8 }, (_, n) => point(i + n)));
     }
     engine.endStroke();
-    await wait(500);
+    // The engine lays the stroke down once the sheet has settled.
+    const end = performance.now() + Math.max(500, settle + 500);
+    while (performance.now() < end && !crash && !left) await wait(50);
+    if (!crash && !left && !engine.wetness().anyWet) throw new Error('The stroke was not painted.');
     // Safari does not always say that it took the graphics away, so ask.
     engine.rest();
     engine.wake();
@@ -176,20 +179,20 @@ export function FinderPage() {
           <p>
             <b>
               Part {progress.at + 1} of {plan.length}: {now!.name}, stroke{' '}
-              {progress.results[progress.at]!.good + 1} of {tries}.
+              {progress.results[progress.at]!.good + 1} of {now!.tries}.
             </b>{' '}
             Leave the phone open and do not touch it. The page blinks now and then.
           </p>
         ) : (
           <p>
-            It paints first strokes by itself to find what makes the phone take the graphics away.
-            Tap the part to start with. Each takes about a minute, then the next one follows.
+            It paints first strokes by itself to test the fix.
+            Tap Part 1 to start. Three minutes at most for each part, then the next one follows.
           </p>
         )}
         <pre>{report(progress, '', found).split('\n').slice(2).join('\n')}</pre>
         {message && <p>{message}</p>}
         {!progress.running && !stop && (
-          <div className="lab-actions four">
+          <div className="lab-actions">
             {plan.map(({ name }, i) => (
               <button
                 key={name}

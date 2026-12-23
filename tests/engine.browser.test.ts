@@ -193,7 +193,7 @@ describe('the engine in a browser', () => {
         frames.set(now, (frames.get(now) ?? new Set()).add(step));
         return original.call(this, place, step);
       };
-      const engine = window.engineModule.createEngine();
+      const engine = window.engineModule.createEngine({ settle: 0 });
       await engine.start(document.createElement('canvas'), { width: 160, height: 128, paper: 'cold' });
       engine.resize(160, 128, 1);
       engine.beginStroke(
@@ -235,7 +235,7 @@ describe('the engine in a browser', () => {
         for (let i = 0; i < count; i += 1) await new Promise((r) => requestAnimationFrame(r));
       };
       const problems: string[] = [];
-      const engine = window.engineModule.createEngine({ onProblem: (text) => problems.push(text) });
+      const engine = window.engineModule.createEngine({ settle: 0, onProblem: (text) => problems.push(text) });
       const canvas = document.createElement('canvas');
       await engine.start(canvas, { width: 160, height: 128, paper: 'cold' });
       engine.resize(160, 128, 1);
@@ -311,46 +311,46 @@ describe('the engine in a browser', () => {
     await page.close();
   }, 60_000);
 
-  it('leaves out only what a crash finder change says, without graphics errors', async () => {
+  it('leaves a new sheet alone at first, and then lays down every stroke made meanwhile', async () => {
     const page = await openEngine();
     const result = await page.evaluate(async () => {
-      const paint = async (trial?: 'plainPaper' | 'noBrush' | 'noWater' | 'noMeasuring' | 'whole') => {
-        const canvas = document.createElement('canvas');
-        const engine = window.engineModule.createEngine({ auto: false, trial });
-        await engine.start(canvas, { width: 160, height: 128, paper: 'cold' });
-        engine.resize(160, 128, 1);
-        const at = (x: number) => ({ x, y: 0, tilt: 0.8, azimuth: 0, speed: 200, time: 0 });
-        engine.beginStroke(
-          { tool: 'brush', size: 50, mix: [{ paintId: 'teal', amount: 1 }], water: 0.8, load: 0.6 },
-          at(-40),
-        );
-        for (let i = 1; i <= 10; i += 1) {
-          engine.addSamples([at(-40 + i * 8)]);
-          engine.advance(1);
-        }
-        engine.endStroke();
-        engine.advance(20);
-        const picture = canvas.toDataURL();
-        const painted = engine.inspect().paint > 0;
-        const error = canvas.getContext('webgl2')!.getError();
-        engine.stop();
-        return { picture, painted, error };
+      const proto = WebGL2RenderingContext.prototype;
+      let draws = 0;
+      const { drawArraysInstanced } = proto;
+      proto.drawArraysInstanced = function (...values) {
+        draws += 1;
+        return drawArraysInstanced.apply(this, values);
       };
-      const usual = await paint();
-      const seen: Record<string, unknown> = {};
-      for (const trial of ['plainPaper', 'noBrush', 'noWater', 'noMeasuring', 'whole'] as const) {
-        const { picture, painted, error } = await paint(trial);
-        seen[trial] = { same: picture === usual.picture, painted, error };
-      }
-      return seen;
+      const wait = (time: number) => new Promise((resolve) => setTimeout(resolve, time));
+      const paint = async (settle: number) => {
+        const engine = window.engineModule.createEngine({ settle });
+        await engine.start(document.createElement('canvas'), { width: 160, height: 128, paper: 'cold' });
+        engine.resize(160, 128, 1);
+        await wait(200); // the empty sheet is shown
+        const before = draws;
+        for (const [y, paintId] of [[-30, 'teal'], [30, 'rose']] as const) {
+          const at = (x: number) => ({ x, y, tilt: 0.8, azimuth: 0, speed: 200, time: 0 });
+          engine.beginStroke(
+            { tool: 'brush', size: 30, mix: [{ paintId, amount: 1 }], water: 0.8, load: 0.6 },
+            at(-50),
+          );
+          for (let i = 1; i <= 20; i += 1) engine.addSamples([at(-50 + i * 5)]);
+          engine.endStroke();
+        }
+        await wait(300);
+        const early = { draws: draws - before, wet: engine.wetness().anyWet };
+        await wait(1500);
+        const late = { paint: engine.inspect().paint, wet: engine.wetness().anyWet };
+        engine.stop();
+        return { early, late };
+      };
+      return { kept: await paint(1000), direct: await paint(0) };
     });
-    expect(result).toEqual({
-      plainPaper: { same: false, painted: true, error: 0 },
-      noBrush: { same: false, painted: false, error: 0 },
-      noWater: { same: false, painted: false, error: 0 },
-      noMeasuring: { same: true, painted: true, error: 0 },
-      whole: { same: true, painted: true, error: 0 },
-    });
+    expect(result.kept.early).toEqual({ draws: 0, wet: false });
+    expect(result.direct.early.wet).toBe(true);
+    expect(result.kept.late.wet).toBe(true);
+    expect(result.direct.late.paint).toBeGreaterThan(100);
+    expect(Math.abs(result.kept.late.paint / result.direct.late.paint - 1)).toBeLessThan(0.05);
     await page.close();
-  }, 90_000);
+  }, 60_000);
 });
