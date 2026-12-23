@@ -381,6 +381,7 @@ uniform vec2 canvas, middle, pageSize;
 uniform float scale, cell, period;     // canvas pixels per page unit
 uniform vec3 desk;
 uniform float relief;
+uniform float wetShows;
 uniform bool wetMap;
 out vec4 result;
 ${kubelkaMunk}
@@ -420,7 +421,12 @@ void main() {
   // Paint brings the paper out. Bare paper stays quiet.
   float painted = smoothstep(0.0, 0.7, 1.0 - min(color.r, min(color.g, color.b)));
   color *= 1.0 + dot(bump.yz, vec2(relief)) * mix(0.4, 1.8, painted) * (1.0 - 0.6 * film);
-  color *= 1.0 - 0.05 * film;
+  // Wet bare paper looks darker and cooler, most along its rim, until it is dry.
+  // Under paint this shows less, so the color stays the one that was chosen.
+  float damp = smoothstep(0.0, 0.8, w.y);
+  float rim = damp * (1.0 - smoothstep(0.0, 0.85, w.z));
+  vec3 wetTone = vec3(0.17, 0.1, 0.055) * (0.45 * damp + 0.55 * film) + vec3(0.09, 0.055, 0.032) * rim;
+  color *= 1.0 - mix(wetTone * wetShows, vec3(0.05 * film), painted);
   color = clamp(color, 0.0, 1.0);
   color = mix(color * 12.92, 1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, color));
   result = vec4(wetMap ? bands(color, w) : color, 1.0);

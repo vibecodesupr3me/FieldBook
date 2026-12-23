@@ -83,6 +83,7 @@ export function LabPage() {
       edge: settings.edge / 100,
       grain: settings.grain / 100,
       relief: settings.relief / 100,
+      wetShows: settings.wetShows / 100,
       tiltWidth: settings.tiltWidth / 100,
       drySpeed: settings.drySpeed,
     });

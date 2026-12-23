@@ -39,6 +39,8 @@ export interface Tuning {
   grain: number;
   /** How strongly light and shadow show the bumps of the paper. 1 is normal, 0 is flat. */
   relief: number;
+  /** How clearly wet bare paper shows. 1 is normal, 0 hides it. */
+  wetShows: number;
   /** How much a leaning Pencil widens the brush. 0 not at all, 1 fully. */
   tiltWidth: number;
   /** Speed, in page units per second, at which the brush starts to skip. */
