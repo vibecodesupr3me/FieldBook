@@ -198,13 +198,14 @@ Passed on the Duo in version 24.
 
 ## Smooth edges
 
-New in version 26, **not tested on the Duo yet**. The owner found the edges in a saved picture "a bit pixelated". One grid cell is about two pixels on the screen and three in a picture, so outlines went in small steps.
+Passed on the Duo in version 26, with the whole page wet at 60 frames a second. The owner found the edges in a saved picture "a bit pixelated". One grid cell is about two pixels on the screen and three in a picture, so outlines went in small steps.
 
 - `viewFragment` now draws the painting into a sketch as large as the canvas (about 11 MB). `smoothFragment` draws that on the screen. It looks at 16 places up to 2.4 cells around a pixel to find which way an edge runs, and blends the colors along the edge, never across it. So edges stay as sharp and as dark as they were.
 - It leaves alone what only varies: where the colors around differ a lot, but not from one side to the other, it is the speckle of a dry brush. Smoothed too, that turned into worms. Bare paper and the inside of a wash change by a few of 255 at the very most. A test measures all this, also on a light tint.
 - Pictures go through the same two steps, with a margin around each square, or the squares would show.
 - It works on what is shown, not on the paint. So older paintings get smooth edges too, and `engineVersion` stays 1.
 - The smallest drops of Spatter, a few cells large, stay a little angular.
+- Known flaw, seen once in a picture from the Duo: about 1 in 200 ends of a stroke get a straight side with a square corner. It is not lost paint. The wobble in `brushFragment` comes from noise on a grid that lies straight on the page, so large lumps tend to be square (27 of 6000 ends drawn with the same formula). Turning that grid would solve it, but every edge then falls a little differently, so `engineVersion` must go up. Best done before there are real paintings to replay, and only if the owner agrees.
 - It is up to 23 look-ups for each pixel, in one more draw in a frame. **Ask for a speed test on the Duo after changing it.**
 
 ## Taking a picture
