@@ -34,7 +34,10 @@ const papers: [PaperKind, string][] = [
 ];
 /** Waits before asking the phone for graphics memory again, in milliseconds. */
 const asking = 'Waiting for the phone to lend its graphics. This can take ten seconds.';
-const patience = [500, 1500, 3000, 5000];
+const patience = [100, 100, 1500, 1500, 3000];
+/** Taken in turn, because Safari can refuse one and still grant another. */
+const powers = ['default', 'high-performance', 'low-power'] as const;
+let asked = 0;
 const log = new LabLog(platform.storage);
 const swatches = import.meta.glob<string>('../../../design/assets/swatch-*.webp', {
   eager: true,
@@ -106,7 +109,9 @@ export function LabPage() {
   useEffect(() => {
     const canvas = canvasRef.current!;
     let gone = false;
+    const power = powers[asked % powers.length]!;
     const engine = createEngine({
+      power,
       onProblem: (message) => {
         gone = true;
         log.add(`lost during ${doing.current}`);
@@ -161,10 +166,12 @@ export function LabPage() {
       .then(() => {
         stopWaiting();
         if (left) throw new Error('left');
+        asked += 1; // so the next try, also after a loss, uses another setting
         return engine.start(canvas, { ...page, paper });
       })
       .then(() => {
         if (left) return;
+        log.add(`graphics granted (${power})`);
         engineRef.current = engine;
         setMessage((now) => (now === asking ? hint : now));
         applySettings(engine);
@@ -181,7 +188,7 @@ export function LabPage() {
       })
       .catch((error: unknown) => {
         if (left) return;
-        log.add(`refused: ${error instanceof GraphicsProblem ? error.detail : String(error)}`);
+        log.add(`refused (${power}): ${error instanceof GraphicsProblem ? error.detail : String(error)}`);
         const wait = triesLeft.current.shift();
         if (error instanceof GraphicsProblem && wait !== undefined) {
           setMessage(asking);

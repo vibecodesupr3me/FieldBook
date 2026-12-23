@@ -123,3 +123,4 @@ Record every stroke with its samples, brush and timing, plus a small picture at 
 - `/lab` draws no more pixels than the Duo has proven (2.8 million, 60 frames a second in round 1), so the full open screen gets about 2.1 per unit instead of 3. Raise it only after a clean run on the Duo.
 - Call `rest()` when the app goes to the background and `wake()` when it returns. iOS refuses graphics work from the background, and Safari may then refuse new graphics until it is quit. Never ask for a new context while hidden.
 - Never use `flat` values between the shaders. Safari turns WebGL into Metal, and `flat` sends every such draw through extra code that is known to lose the graphics (WebKit bugs 286297 and 289601; MapLibre removed them too). A test checks this.
+- After a refusal, ask again with another `power` setting and a new canvas. Safari keeps a failed connection for the setting that failed.

@@ -139,7 +139,11 @@ const overlap = (a: Rect, width: number, height: number): Rect | null => {
   return right > x && bottom > y ? { x, y, width: right - x, height: bottom - y } : null;
 };
 
-export function createEngine({ auto = true, onProblem }: EngineOptions = {}): WatercolorEngine {
+export function createEngine({
+  auto = true,
+  onProblem,
+  power = 'default',
+}: EngineOptions = {}): WatercolorEngine {
   let gl!: WebGL2RenderingContext;
   let g!: Graphics;
   let canvas!: HTMLCanvasElement;
@@ -659,7 +663,7 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
         depth: false,
         stencil: false,
         preserveDrawingBuffer: true, // so only the wet parts need drawing again
-        powerPreference: 'high-performance',
+        powerPreference: power,
       });
       canvas.removeEventListener('webglcontextcreationerror', onRefused);
       // Usually passing: the browser is short of graphics memory or is recovering.

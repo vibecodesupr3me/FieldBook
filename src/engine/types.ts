@@ -59,6 +59,12 @@ export interface EngineOptions {
   auto?: boolean;
   /** Something the person must be told, in plain words. */
   onProblem?(message: string): void;
+  /**
+   * The power setting to ask the browser for. On a phone they all mean the same
+   * chip, but Safari keeps one connection for each, and once one has failed it
+   * stays dead until Safari is closed. After a refusal, try another.
+   */
+  power?: WebGLPowerPreference;
 }
 
 export interface WatercolorEngine {
