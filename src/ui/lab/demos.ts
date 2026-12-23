@@ -132,17 +132,13 @@ export function makeHand(engine: WatercolorEngine, middle: { x: number; y: numbe
       await frame();
     },
     async wait(seconds) {
-      // Fifteen times faster than real drying. Each step is the same as always.
-      for (let done = 0; done < seconds * 60; done += 15) {
-        engine.advance(15);
-        await frame();
-      }
+      // Each step is the same as always; the engine takes as many as the phone can.
+      await engine.fastForward(seconds * 60);
     },
     async dry() {
       engine.dryNow();
       // Dry paint joins the finished picture within a second.
-      engine.advance(70);
-      await frame();
+      await engine.fastForward(70);
     },
   };
 }

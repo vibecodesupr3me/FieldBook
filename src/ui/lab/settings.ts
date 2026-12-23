@@ -59,7 +59,7 @@ export function buildLabReport(
     `Usable size: ${screen.viewport.width} x ${screen.viewport.height}, pixel ratio ${screen.pixelRatio}`,
     `While painting: ${frames(painting)}`,
     `Whole page wet: ${frames(speed?.wholePageWet ?? null)}`,
-    `Four times the water work: ${frames(speed?.fourTimes ?? null)}`,
+    `Steps of water in one frame, 4 at most: ${speed?.stepsInOneFrame ?? 'not measured'}`,
     `Paper: ${paper}`,
     ...sliders.map(({ key, label, show }) => `${label}: ${show(settings[key])}`),
   ].join('\n');

@@ -85,7 +85,7 @@ interface WatercolorEngine {
 }
 ```
 
-`createEngine({ onProblem })` reports trouble in plain words, such as the phone taking back its graphics memory. `setTuning`, `advance`, `inspect` and `clear` exist for `/lab` and the tests.
+`createEngine({ onProblem })` reports trouble in plain words, such as the phone taking back its graphics memory. `setTuning`, `fastForward`, `advance`, `inspect` and `clear` exist for `/lab` and the tests.
 
 The mixing area on screens 10 and 11 is a second, small engine on its own canvas, using the same code.
 
@@ -119,3 +119,4 @@ Record every stroke with its samples, brush and timing, plus a small picture at 
 - The wet map's bands follow what paint does there: color runs above a quarter of a normal coat of water, edges go soft down to half damp, and below that new strokes stay crisp.
 - Lift takes most of the floating paint, some of the settled paint (less of a staining one), and thins dry paint without changing its hue.
 - Spatter gets its drops from the stroke's number, so a recorded stroke lands the same way again.
+- Never hand the phone more work than it has finished. The first round 2 demos ran 16 steps a frame without waiting, and the Duo cut off the page's graphics (error 37442, context lost). Safari then refused new graphics too. The engine now waits when two frames are unfinished, and speeds up drying to 4 steps a frame at most.
