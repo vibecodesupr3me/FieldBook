@@ -57,6 +57,8 @@ The paint should behave like watercolor: it flows, blooms, dries, and layers. Th
 - Owner on Rough in version 16: grain "still too strong for sure". Version 17 was not merged yet, so its softer grain is still untested. How far wet colors run is "fine for now", also said about version 16.
 - Version 18, page upright (669 x 869): painting and whole page wet both 60 frames a second, slowest frames 89 and 19 ms. So the uneven creeping of version 17 fits. One return with wet paint, after 13 seconds, was fine.
 - Owner on version 18: Cold with touching wet colors "looks way better", with "Paper shows in the paint" at 34%. Wet paper should be "slightly more noticeable": it was lost from sight after two or three strokes of water. Version 19 shows it until it is dry.
+- Version 19, page upright: painting 61 frames a second, slowest frame 18 ms. One return with wet paint, after 5 seconds, was fine.
+- Owner on version 19: "don't make the water affect the tone of the paint itself, I just need a visual representation of when the paper is wet". The muddy sample was the Wet map left on; without it the dry colors were clean. Version 20 also takes a slight blue shift off very pale wet paint.
 
 ### What happens when the phone opens or closes
 
