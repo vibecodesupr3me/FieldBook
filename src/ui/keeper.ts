@@ -15,9 +15,12 @@ import type { Platform } from '../platform';
 type Files = Platform['files'];
 type Change = [name: string, value: unknown];
 
-export interface Sheet {
+interface Size {
   width: number;
   height: number;
+}
+
+export interface Sheet extends Size {
   paper: PaperKind;
 }
 
@@ -28,6 +31,8 @@ type Place = Omit<Piece, 'parts'> & { name: string };
 interface Copy {
   /** Counts the copies. What was done between copies 4 and 5 is stored under 4. */
   number: number;
+  /** Of the sheet then. Missing before version 24, when a sheet never grew. */
+  size?: Size;
   /** Null for the empty sheet. */
   state: EngineState | null;
   pieces: Place[];
@@ -95,6 +100,8 @@ function upToDate(note: Latest | OldLatest): Latest {
   return { id, sheet, time, copies: [{ number: copy, state, pieces }] };
 }
 
+const sizeOf = ({ size }: Copy, { width, height }: Sheet): Size => size ?? { width, height };
+
 const since = (log: readonly Batch[], { number }: Copy) =>
   pathOf(log.filter(({ copy }) => copy >= number).flatMap(({ actions }) => actions));
 
@@ -142,6 +149,7 @@ export async function openLast(files: Files): Promise<Opened | null> {
   const good = found.filter((piece) => piece !== null);
   return {
     painting: {
+      size: sizeOf(copy, latest.sheet),
       state: copy.state,
       pieces: good.map(({ place: { layer, index, version }, parts }) => ({ layer, index, version, parts })),
       actions: path,
@@ -197,20 +205,26 @@ export class Keeper implements CopyReceiver {
 
   /** An empty sheet takes the place of the painting that was kept until now. */
   startNew(sheet: Sheet) {
-    const copies: Copy[] = [{ number: 0, state: null, pieces: [] }];
+    const { width, height } = sheet;
+    const copies: Copy[] = [{ number: 0, size: { width, height }, state: null, pieces: [] }];
     this.latest = { id: this.now().toString(36), sheet, time: this.now(), copies };
     this.fresh = this.latest;
     this.store([]).then(() => this.track(this.tidy()), () => {});
   }
 
-  /** Goes on with a painting that was opened. */
-  resume({ latest, places, log, names }: Opened) {
-    this.latest = latest;
+  /** Goes on with a painting that was opened, on this sheet. It can be larger than it was. */
+  resume({ painting, latest, places, log, names }: Opened, sheet: Sheet) {
+    const copies = latest.copies.map((copy) => ({ ...copy, size: sizeOf(copy, latest.sheet) }));
+    this.latest = { ...latest, sheet, copies };
     this.log = [...log];
     this.names = new Set(names);
-    // Without the damaged ones, so they are reported once.
-    for (const place of places) {
-      if (place.layer === 'dry') this.dry.set(key(place.index, place.version), place);
+    const { size } = painting;
+    // On a larger sheet the pieces are others, so all of them have to be stored anew.
+    if (size.width === sheet.width && size.height === sheet.height) {
+      // Without the damaged ones, so they are reported once.
+      for (const place of places) {
+        if (place.layer === 'dry') this.dry.set(key(place.index, place.version), place);
+      }
     }
     this.copy = Math.max(latest.copies.at(-1)!.number, ...log.map(({ copy }) => copy));
     this.next = 1 + Math.max(-1, ...names.map((name) => Number(name.split('/').at(-1))));
@@ -236,8 +250,9 @@ export class Keeper implements CopyReceiver {
   begin({ state, pieces }: Parameters<CopyReceiver['begin']>[0]) {
     this.busy = true;
     this.copy += 1; // what was done until now belongs to the copy before
+    const { width, height } = this.latest!.sheet;
     this.coming = {
-      copy: { number: this.copy, state, pieces: [] },
+      copy: { number: this.copy, size: { width, height }, state, pieces: [] },
       listed: pieces,
       wet: new Map(),
       all: pieces.filter(({ layer, index, version }) => layer === 'wet' || !this.has(index, version)).length,

@@ -17,14 +17,13 @@ import { drawingRatio, page } from './drawingSize';
 import { LabLog } from './labLog';
 import { Keeper, openLast } from '../keeper';
 import { settle } from '../settle';
+import { home, onPaper, type View } from '../view';
 import { connectInput } from './paintInput';
 import {
   buildLabReport, labVersion, readDesk, sliders, startSettings, tools, writeDesk,
 } from './settings';
 import { runSpeedTest, type SpeedResult } from './speedTest';
 
-// As large as the open phone and as tall as the closed one, so folding only
-// shows more or less of the same sheet.
 const papers: [PaperKind, string][] = [
   ['smooth', 'Smooth'],
   ['cold', 'Cold'],
@@ -55,7 +54,8 @@ const swatches = import.meta.glob<string>('../../../design/assets/swatch-*.webp'
   query: '?url',
 });
 const swatch = (id: string) => swatches[`../../../design/assets/swatch-${id}.webp`];
-const hint = 'Lean the Pencil for a wide wash. Hold it upright for a line. Move fast for dry brush.';
+const hint =
+  'Lean the Pencil for a wide wash. Hold it upright for a line. Move fast for dry brush. Two fingers zoom and move the page.';
 
 export function LabPage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -86,6 +86,10 @@ export function LabPage() {
   const [speed, setSpeed] = useState<SpeedResult | null>(null);
   const meter = useRef(new FrameMeter());
   const copyMeter = useRef(new FrameMeter()); // between strokes, while a copy is made
+  const moveMeter = useRef(new FrameMeter()); // while two fingers move the page
+  const moved = useRef({ times: 0, hand: 0 }); // for the report
+  const viewRef = useRef<View>(home);
+  const [shown, setShown] = useState({ percent: 100, away: false }); // away from the usual view
   const undone = useRef({ undo: 0, redo: 0, again: 0, slowest: 0 }); // for the report
   const keeperRef = useRef<Keeper | null>(null);
   const closing = useRef<Promise<unknown>>(Promise.resolve()); // the sheet before, until it is stored
@@ -115,6 +119,17 @@ export function LabPage() {
   const lookBack = () => {
     const { back = 0, forward = 0 } = engineRef.current?.history() ?? {};
     setHistory((was) => (was.back === back && was.forward === forward ? was : { back, forward }));
+    const { x, y, zoom } = viewRef.current;
+    const percent = Math.round(zoom * 100);
+    const away = percent !== 100 || Math.hypot(x, y) > 1;
+    setShown((was) => (was.percent === percent && was.away === away ? was : { percent, away }));
+  };
+
+  /** Shows this part of the sheet, or the nearest that has nothing but paper on the screen. */
+  const show = (engine: WatercolorEngine, view: View) => {
+    const { clientWidth: width, clientHeight: height } = canvasRef.current!;
+    viewRef.current = onPaper(view, { width, height }, page);
+    engine.setView(viewRef.current);
   };
 
   const travel = (way: 'undo' | 'redo') => {
@@ -203,11 +218,13 @@ export function LabPage() {
       },
     });
     newest.current = engine;
+    if (sheet.kind === 'new') viewRef.current = home;
     setStatus(''); // not known until the sheet is ready
     lookBack();
     let retry: ReturnType<typeof setTimeout> | undefined;
     let left = false;
     let painting = false;
+    let moving = false;
     let frame = 0;
     let disconnect = () => {};
     const started = performance.now();
@@ -215,7 +232,11 @@ export function LabPage() {
       const { clientWidth: width, clientHeight: height } = canvas;
       const ratio = drawingRatio({ width, height }, window.devicePixelRatio);
       log.add(`paper ${width} x ${height} at ${ratio.toFixed(2)}`);
+      // A test always sees the same.
+      if (sheet.kind === 'test') engine.setView(home);
+      else show(engine, viewRef.current);
       engine.resize(width, height, ratio);
+      lookBack();
     };
     // iOS shrinks the page for a moment while the person leaves. Making new paper
     // just then is wasted work at the worst time, so wait until things are calm.
@@ -243,6 +264,7 @@ export function LabPage() {
       log.add(now ? 'came to the front' : 'went to the background');
       meter.current.pause();
       copyMeter.current.pause();
+      moveMeter.current.pause();
       inUse = now;
       if (now) cameBack = performance.now();
       if (now) engine.wake();
@@ -271,13 +293,13 @@ export function LabPage() {
         await closing.current;
         const opened = !left && sheet.kind === 'last' ? await lookUp() : null;
         if (left) return;
-        const onSheet = opened?.latest.sheet ?? { ...page, paper };
+        const onSheet = { ...page, paper: opened?.latest.sheet.paper ?? paper };
         await engine.start(canvas, onSheet);
         if (left) return;
         log.add(`graphics granted, ${onSheet.paper} paper`);
         setPaper(onSheet.paper);
         setMessage((now) => (now === asking ? hint : now));
-        if (opened) keeper!.resume(opened);
+        if (opened) keeper!.resume(opened, onSheet);
         else keeper?.startNew(onSheet);
         fit();
         fitted = `${canvas.clientWidth} x ${canvas.clientHeight}`;
@@ -302,14 +324,27 @@ export function LabPage() {
         lookBack();
         sheetReady.current?.(engine);
         sheetReady.current = null;
-        disconnect = connectInput(canvas, engine, () => brush.current, (now) => {
-          painting = now;
-          if (now) {
-            strokes += 1;
-            strokeTime = performance.now();
-          }
-          if (!now) meter.current.pause();
-          lookBack();
+        disconnect = connectInput(canvas, engine, {
+          sheet: page,
+          brush: () => brush.current,
+          view: () => viewRef.current,
+          onView: (view) => sheet.kind !== 'test' && show(engine, view),
+          onPainting: (now) => {
+            painting = now;
+            if (now) {
+              strokes += 1;
+              strokeTime = performance.now();
+            }
+            if (!now) meter.current.pause();
+            lookBack();
+          },
+          onMoving: (now, hand) => {
+            moving = now;
+            if (now) moved.current.times += 1;
+            else moveMeter.current.pause();
+            if (hand) moved.current.hand += 1;
+            lookBack();
+          },
         });
       })
       .catch((error: unknown) => {
@@ -330,7 +365,8 @@ export function LabPage() {
 
     const watch = (time: number) => {
       if (painting) meter.current.frame(time);
-      if (!painting && keeper?.busy && platform.isInFront()) copyMeter.current.frame(time);
+      if (moving) moveMeter.current.frame(time);
+      if (!painting && !moving && keeper?.busy && platform.isInFront()) copyMeter.current.frame(time);
       else copyMeter.current.pause();
       frame = requestAnimationFrame(watch);
     };
@@ -402,7 +438,7 @@ export function LabPage() {
     );
   };
 
-  const show = async (demo: Demo) => {
+  const showDemo = async (demo: Demo) => {
     if (!engineRef.current) return;
     setBusy(true);
     setMore(false);
@@ -430,6 +466,12 @@ export function LabPage() {
     ].join('; ');
   };
 
+  const viewReport = () => {
+    const { x, y, zoom } = viewRef.current;
+    const { times, hand } = moved.current;
+    return `${Math.round(zoom * 100)}% at ${Math.round(x)}, ${Math.round(y)}; moved ${times} times, ${hand} of them by the hand with the Pencil`;
+  };
+
   const copy = async () => {
     const report = buildLabReport(
       platform.describe(),
@@ -438,22 +480,35 @@ export function LabPage() {
       paper,
       meter.current.summary(),
       speed,
+      moveMeter.current.summary(),
       copyMeter.current.summary(),
       keeperRef.current?.report() ?? [],
       undoReport(),
+      viewReport(),
       [...(engineRef.current?.workReport().map((line) => `now: ${line}`) ?? []), ...log.all()],
     );
     const copied = await platform.copyText(report);
     setMessage(copied ? `Copied, ${labVersion}. Paste it into the chat.` : `Copying was blocked. ${report}`);
   };
 
-  const undoButtons = (
+  const pageButtons = (
     <>
       <button className="pill" disabled={history.back === 0} onClick={() => travel('undo')}>
         Undo
       </button>
       <button className="pill" disabled={history.forward === 0} onClick={() => travel('redo')}>
         Redo
+      </button>
+      <button
+        className="pill"
+        disabled={!shown.away}
+        aria-label={`The page is at ${shown.percent}%. Back to the usual view`}
+        onClick={() => {
+          if (engineRef.current) show(engineRef.current, home);
+          lookBack();
+        }}
+      >
+        {shown.percent}%
       </button>
     </>
   );
@@ -497,7 +552,7 @@ export function LabPage() {
           <button className="pill" onClick={() => setHidden(false)}>
             Tools
           </button>
-          {undoButtons}
+          {pageButtons}
         </div>
       ) : (
         <section className="lab-panel" inert={busy}>
@@ -507,7 +562,7 @@ export function LabPage() {
               <p>Each one starts a new sheet, which replaces your painting. Then watch it dry, about a minute.</p>
               <div className="lab-actions two">
                 {demos.map((demo) => (
-                  <button key={demo.name} className="pill" onClick={() => show(demo)}>
+                  <button key={demo.name} className="pill" onClick={() => showDemo(demo)}>
                     {demo.name}
                   </button>
                 ))}
@@ -575,7 +630,7 @@ export function LabPage() {
             </div>
           )}
           <p role="status">{message}</p>
-          <div className="lab-actions two">{undoButtons}</div>
+          <div className="lab-actions">{pageButtons}</div>
           <div className="lab-actions four">
             {tools.map(([kind, name]) => (
               <button

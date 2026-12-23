@@ -1,7 +1,14 @@
+/* The strip that iOS keeps for the clock takes this color. */
+:root {
+  background: var(--paper);
+}
+
 .lab {
   position: fixed;
   inset: 0;
   overflow: hidden;
+  background: var(--paper);
+  touch-action: pan-y; /* never lets Safari zoom the whole lab */
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -126,7 +133,7 @@
   position: absolute;
   left: 14px;
   bottom: max(14px, env(safe-area-inset-bottom));
-  grid-template-columns: repeat(3, 84px);
+  grid-template-columns: repeat(4, 80px);
 }
 
 .lab .pill {

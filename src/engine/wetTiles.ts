@@ -82,16 +82,14 @@ export class WetTiles {
     return { soak, steps, finishNow, lists: structuredClone(lists) };
   }
 
-  /** Goes on from an earlier state of a page of the same size. */
-  restore({ soak, steps, finishNow, lists }: TilesState) {
+  /** Goes on from an earlier state. `place` tells where its tiles are on this page. */
+  restore({ soak, steps, finishNow, lists }: TilesState, place = (index: number) => index) {
     Object.assign(this, { soak, steps, finishNow });
-    for (const name of ['left', 'guess', 'base', 'laid', 'guessBase', 'age'] as const) {
-      this[name].set(lists[name]);
+    const due = lists.due ?? new Uint8Array(lists.left.length).fill(1);
+    for (const [name, list] of Object.entries({ ...lists, due })) {
+      const mine = this[name as keyof typeof lists];
+      list.forEach((value, i) => (mine[place(i)] = value));
     }
-    this.after.set(lists.after);
-    this.deep.set(lists.deep);
-    if (lists.due) this.due.set(lists.due);
-    else this.due.fill(1);
   }
 
   /** `soak` is how much of the brush's water a wet page still takes. */

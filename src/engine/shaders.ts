@@ -6,6 +6,9 @@
 //       w height of the paper here (0 dip, 1 high point)
 //   P   paint floating in the water, twelve kinds in three textures
 //   D   paint settled on the paper, the same twelve kinds
+//
+// `origin` is where the pattern of the paper starts, in page units. It lies at the same
+// distance from the middle on every page, so a larger page does not shift the pattern.
 
 const head = `precision highp float; precision highp int; precision highp sampler2D;
 `;
@@ -136,9 +139,10 @@ export const blankFragment = `${head}
 uniform sampler2D paper;
 uniform float period;
 uniform float cell;
+uniform vec2 origin;
 out vec4 result;
 void main() {
-  result = vec4(0.0, 0.0, 0.0, textureLod(paper, gl_FragCoord.xy * cell / period, 1.0).x);
+  result = vec4(0.0, 0.0, 0.0, textureLod(paper, (gl_FragCoord.xy * cell - origin) / period, 1.0).x);
 }`;
 
 /**
@@ -169,6 +173,7 @@ uniform sampler2D W;
 uniform float seed;
 uniform float soft;     // 1 for lifting, which has no crisp edge
 uniform float ragged;   // 1 for clean water, whose drops never land as neat circles
+uniform vec2 origin;    // here in cells
 out vec4 result;
 float hash(vec2 p) {
   uvec2 q = uvec2(ivec2(p) + 32768) * uvec2(1597334673u, 3812015801u);
@@ -188,15 +193,16 @@ void main() {
   float radius = mix(a.z, b.z, t);
   vec3 load = mix(loadA, loadB, t);           // water, paint, dryness
   // Hand-made edges: a broad wobble and a small one.
-  float wobble = noise(at / 19.0) * min(radius * 0.3, 8.0) + noise(at / 7.0) * min(radius * 0.25, 3.5)
-               + noise(at / 2.7) * min(radius * 0.12, 1.6);
-  wobble += ragged * radius * (0.45 * noise(at / 13.0) + 0.3 * noise(at / 5.5));
+  vec2 spot = at - origin;
+  float wobble = noise(spot / 19.0) * min(radius * 0.3, 8.0) + noise(spot / 7.0) * min(radius * 0.25, 3.5)
+               + noise(spot / 2.7) * min(radius * 0.12, 1.6);
+  wobble += ragged * radius * (0.45 * noise(spot / 13.0) + 0.3 * noise(spot / 5.5));
   float inside = smoothstep(-0.6 - soft * radius * 0.5, 0.8 + soft * radius * 0.3, radius + wobble - distance(at, a.xy + along * t));
   float height = texelFetch(W, ivec2(at), 0).w;
   float skip = mix(-0.4, 0.46, load.z);
   inside *= smoothstep(skip, skip + 0.08, height);
   // A brush never lays paint perfectly evenly.
-  load.y *= max(0.15, 1.0 + 1.1 * noise(at / 47.0) + 0.6 * noise(at / 21.0));
+  load.y *= max(0.15, 1.0 + 1.1 * noise(spot / 47.0) + 0.6 * noise(spot / 21.0));
   result = vec4(load.xy * inside, 0.0, 0.0);
 }`;
 
@@ -215,6 +221,7 @@ uniform vec4 stains[3];
 uniform float evaporate, dampening, edge, soak;
 uniform uint stepNumber;
 uniform bool lifting;
+uniform ivec2 origin;             // here in cells
 ${outputs}
 
 uint seed;
@@ -247,7 +254,8 @@ float wander(vec4 a, vec4 b) {
 
 void main() {
   ivec2 c = ivec2(gl_FragCoord.xy), last = textureSize(W, 0) - 1;
-  seed = (uint(c.x) * 73856093u) ^ (uint(c.y) * 19349663u) ^ (stepNumber * 83492791u);
+  uvec2 place = uvec2(c - origin);
+  seed = (place.x * 73856093u) ^ (place.y * 19349663u) ^ (stepNumber * 83492791u);
   ivec2 n[4] = ivec2[4](min(c + ivec2(1, 0), last), max(c - ivec2(1, 0), ivec2(0)),
                         min(c + ivec2(0, 1), last), max(c - ivec2(0, 1), ivec2(0)));
   n[0].y = c.y; n[1].y = c.y; n[2].x = c.x; n[3].x = c.x;
@@ -256,10 +264,10 @@ void main() {
   vec4 p0 = texelFetch(P0, c, 0), p1 = texelFetch(P1, c, 0), p2 = texelFetch(P2, c, 0);
   float leaving = 0.0, paintLeaving = 0.0, arriving = 0.0, around = 0.0;
   vec4 in0 = vec4(0.0), in1 = vec4(0.0), in2 = vec4(0.0);
-  ivec2 round = textureSize(ways, 0);
-  vec2 mine = texelFetch(ways, c % round, 0).xy;
-  float easy[4] = float[4](mine.x, texelFetch(ways, n[1] % round, 0).x,
-                           mine.y, texelFetch(ways, n[3] % round, 0).y);
+  ivec2 round = textureSize(ways, 0), ahead = 64 * round - origin;  // never below 0
+  vec2 mine = texelFetch(ways, (c + ahead) % round, 0).xy;
+  float easy[4] = float[4](mine.x, texelFetch(ways, (n[1] + ahead) % round, 0).x,
+                           mine.y, texelFetch(ways, (n[3] + ahead) % round, 0).y);
   for (int i = 0; i < 4; i++) {
     vec4 other = texelFetch(W, n[i], 0);
     around += other.z * 0.25;
@@ -346,13 +354,14 @@ uniform sampler2D below;     // a copy of the finished picture here
 uniform vec2 corner;         // where that copy starts
 uniform vec4 block;          // cells: x, y, end x, end y
 uniform float detail, cell, period;
+uniform vec2 origin;
 out vec4 result;
 ${kubelkaMunk}
 ${grain}
 void main() {
   vec3 under = texelFetch(below, ivec2(gl_FragCoord.xy - corner), 0).rgb;
   vec2 page = gl_FragCoord.xy / detail;
-  vec4 bump = textureLod(paper, page / period, 0.0);
+  vec4 bump = textureLod(paper, (page - origin) / period, 0.0);
   // The same smoothing as \`smoothed\` in the view, written out so wet cells can be left out.
   ivec2 base = ivec2(floor(page / cell));
   vec2 f = page / cell - vec2(base) - 0.5;
@@ -396,7 +405,7 @@ void main() {
 
 export const viewFragment = `${head}
 uniform sampler2D W, P0, P1, P2, D0, D1, D2, paper, finished;
-uniform vec2 canvas, middle, pageSize;
+uniform vec2 canvas, middle, pageSize, origin;
 uniform float scale, cell, period;     // canvas pixels per page unit
 uniform vec3 desk;
 uniform float relief;
@@ -427,7 +436,7 @@ void main() {
   vec2 screen = vec2(gl_FragCoord.x, canvas.y - gl_FragCoord.y);
   vec2 page = (screen - canvas * 0.5) / scale + middle + pageSize * 0.5;
   if (any(lessThan(page, vec2(0.0))) || any(greaterThan(page, pageSize))) { result = vec4(desk, 1.0); return; }
-  vec4 bump = texture(paper, page / period);
+  vec4 bump = texture(paper, (page - origin) / period);
   vec2 cells = page / cell;
   vec4 w = smoothed(W, cells);
   vec3 color = texture(finished, page / pageSize).rgb;

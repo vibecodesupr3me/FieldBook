@@ -1,5 +1,6 @@
 import { paints, type PaperKind, type Tool } from '../../engine';
 import type { Platform, ScreenInfo } from '../../platform';
+import { page } from './drawingSize';
 import type { FrameSummary } from './frameMeter';
 import type { SpeedResult } from './speedTest';
 
@@ -89,7 +90,7 @@ const frames = (summary: FrameSummary | null) =>
     : 'not measured';
 
 /** Raise this with every change that goes to the phone, so reports can be told apart. */
-export const labVersion = 'Round 3, version 23';
+export const labVersion = 'Round 3, version 24';
 
 export function buildLabReport(
   device: string,
@@ -98,9 +99,11 @@ export function buildLabReport(
   paper: PaperKind,
   painting: FrameSummary | null,
   speed: SpeedResult | null,
+  moving: FrameSummary | null,
   reading: FrameSummary | null,
   copying: string[],
   undoing: string,
+  view: string,
   log: string[],
 ): string {
   return [
@@ -110,9 +113,11 @@ export function buildLabReport(
     `Usable size: ${screen.viewport.width} x ${screen.viewport.height}, pixel ratio ${screen.pixelRatio}`,
     `While painting: ${frames(painting)}`,
     `Whole page wet: ${frames(speed?.wholePageWet ?? null)}`,
+    `While two fingers move the page: ${frames(moving)}`,
     `While copying: ${frames(reading)}`,
     ...copying.map((line) => `Saving: ${line}`),
     `Undo: ${undoing}`,
+    `Sheet: ${page.width} x ${page.height}, shown at ${view}`,
     `Paper: ${paper}`,
     ...sliders.map(({ key, label, show }) => `${label}: ${show(settings[key])}`),
     'Log:',

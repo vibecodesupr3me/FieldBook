@@ -35,14 +35,14 @@ New to coding. Explain decisions in plain language. Say exactly what to click or
 
 Update this section and the current phase at the end of every phase.
 
-**Current phase: 1 (the watercolor engine), in three rounds. Round 1 passed on the Duo (60 frames a second, "feels great", texture to refine). Round 2 is done (version 20): the look of paint is approved ("looks way better") and it held through every return from another app since version 18. Round 3 has started. Step 1, saving, passed on the Duo in version 22. Step 2, undo and redo, is built in version 23 and is ready for the Duo.**
+**Current phase: 1 (the watercolor engine), in three rounds. Round 1 passed on the Duo (60 frames a second, "feels great", texture to refine). Round 2 is done (version 20): the look of paint is approved ("looks way better") and it held through every return from another app since version 18. Round 3 has started. Step 1, saving, passed on the Duo in version 22, and step 2, undo and redo, in version 23. Step 3, zoom, moving and larger paper, is built in version 24 and is ready for the Duo, with a speed test.**
 
 - Round 1, speed and feel: `/lab` with paper, six paints, Brush, Water, drying, sliders and a speed test.
 - Round 2, real watercolor: all twelve paints, three papers, Lift, Spatter, seven named demos, wet map, "Dry it", and finer grain, smoother edges and stronger pools of color to match `design/assets/`.
 - Round 3, never lose anything, in the owner's order, with a stop to test after each:
   1. Saving, wet paint included. Done, passed in version 22 ("How a painting is saved and brought back" in `docs/ENGINE.md`).
-  2. Undo and redo, wet paint included, at least 20 steps. Built in version 23 ("Undo and redo" in `docs/ENGINE.md`); the owner still has to test it. It changed how copies are stored, so saving needs another look too.
-  3. Two fingers zoom and move the page, and the paper grows. Ask for a speed test.
+  2. Undo and redo, wet paint included, at least 20 steps. Done, passed in version 23 ("Undo and redo" in `docs/ENGINE.md`).
+  3. Two fingers zoom and move the page, and the paper grows. Built in version 24 ("The sheet, zoom and moving" in `docs/ENGINE.md`); the owner still has to test it and run the speed test, because the sheet is 38% larger.
   4. Export a picture, and record the strokes for the replay.
 
 - Done: project setup, publishing, `/check`, and the first run on the Duo. Results are in `docs/BRIEF.md` under "Measured on the Duo".
@@ -57,7 +57,7 @@ Decisions:
 - The brush refills each time the Pencil lifts.
 - On the lab's sliders, Paper texture is 50% and "Paper shows in the paint" is 34%: the owner's settings when they approved the look.
 - Wet bare paper shows as a cool tone until it is dry, because the owner lost sight of it after two or three strokes of water. It never changes the color of paint.
-- No grey bands around the paper. When the open phone is held upright, the page grows to fill the height, in round 3. The painting keeps its size and stays centered.
+- No grey bands around the paper. The painting keeps its size and stays centered when the phone opens or turns. Every sheet is large enough for all positions from the start (951 x 934), and the phone shows more or less of it.
 - No white paint: leave paper bare, or use Lift.
 - The owner has no other engine notes so far, so `docs/ENGINE.md` is the only source.
 
@@ -65,10 +65,10 @@ Decisions:
 
 Not decided. Ask the owner; the suggestions are only proposals.
 
-- Phase 1, round 3: the first round 2 engines lost Safari's graphics on the Duo (error 37442). **Solved in version 15**: having the chip add up which tiles are wet was the cause, and `src/engine/wetTiles.ts` replaced it. See the last points of `docs/ENGINE.md` before adding any drawing or reading back. Still open: returning from another app with a wet wash sometimes loses the graphics (once in an earlier version, once in version 16, most returns are fine). Version 18 returns gently; **not proven** to help: so far all returns with wet paint were fine, at least ten, after 4 to 33 seconds. From version 22 the painting comes back by itself when that happens. That worked once on the Duo, as far as the report shows with the Crash test. Undo uses up to 189 MB more graphics memory, so watch this again from version 23.
+- Phase 1, round 3: the first round 2 engines lost Safari's graphics on the Duo (error 37442). **Solved in version 15**: having the chip add up which tiles are wet was the cause, and `src/engine/wetTiles.ts` replaced it. See the last points of `docs/ENGINE.md` before adding any drawing or reading back. Still open: returning from another app with a wet wash sometimes loses the graphics (once in an earlier version, once in version 16, most returns are fine). Version 18 returns gently; **not proven** to help: so far all returns with wet paint were fine, at least eleven, after 4 to 33 seconds. From version 22 the painting comes back by itself when that happens. That worked once on the Duo, as far as the report shows with the Crash test. Undo uses up to 189 MB more graphics memory from version 23, and the larger sheet about 46 MB more from version 24, so keep watching this.
 - Phase 1, round 3: after the app was fully closed or the graphics were lost, the painting comes back but undo starts anew. Folding and rotating keep it. Suggested: good enough for now.
-- Phase 1: is the grid fine enough? Seen very close, edges show small steps.
-- Phase 2: the closed page (678 tall) is slightly taller than the open screen (669). Suggested: add paper at the sides, keep the full height, pan to reach the last 9.
+- Phase 1: is the grid fine enough? Seen very close, edges show small steps. Zoom stops at 300% because of that.
+- Phase 1, round 3: the closed phone cannot show the whole sheet at once, because zooming out stops where the paper would no longer fill the screen. Suggested: keep it so.
 - Phase 2: the clock and battery strip takes the right 84 units, where the designs put buttons (such as undo on 06 and 07, and the icons on 01). Closed screens have 382 units of width, not 466. Suggested: move the buttons left and let the paper run under the strip.
 - Phase 2: screens 08 and 15 have no closed layout, and Home (01) has no open one. Suggested: propose them for approval.
 - Phases 2 and 6: a column on screen 15 and the middle cards on 17 cross the fold. Suggested: shift them.
