@@ -6,7 +6,7 @@
 import { makeTarget, makeTexture } from './gl';
 
 /** Pixels along one side of what is drawn at once. */
-const square = 512;
+export const square = 512;
 /** Pixels along one side of what is read at once: 262 KB. */
 const part = 256;
 /** Parts the chip is working on at the same time. */

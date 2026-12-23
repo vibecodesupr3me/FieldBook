@@ -179,6 +179,113 @@ describe('the engine in a browser', () => {
     await page.close();
   });
 
+  it('smooths the steps of the grid along edges, and leaves washes, paper and speckle alone', async () => {
+    const page = await browser.open('engineModule', 'engine/index.ts');
+    const result = await page.evaluate(async () => {
+      let left = 0;
+      const paint = async (smooth: boolean) => {
+        const proto = WebGL2RenderingContext.prototype;
+        const original = proto.shaderSource;
+        if (!smooth) {
+          proto.shaderSource = function (shader: WebGLShader, text: string) {
+            const without = text.replace('if (edge <= 0.0)', 'if (true)');
+            if (without !== text) left += 1;
+            original.call(this, shader, without);
+          };
+        }
+        const canvas = document.createElement('canvas');
+        const own = window.engineModule.createEngine({ auto: false });
+        await own.start(canvas, { width: 200, height: 140, paper: 'cold' });
+        proto.shaderSource = original;
+        own.resize(200, 140, 3);
+        own.setDryingSpeed(15);
+        const at = (x: number, y: number, speed: number) => ({ x, y, tilt: 0.8, azimuth: 0, speed, time: 0 });
+        const line = (paintId: string, x: number, toX: number, speed: number, load = 0.6) => {
+          own.beginStroke({ tool: 'brush', size: 50, mix: [{ paintId, amount: 1 }], water: 0.7, load }, at(x, -50, speed));
+          for (let i = 1; i <= 8; i += 1) {
+            own.addSamples([at(x + ((toX - x) * i) / 8, -50 + (100 * i) / 8, speed)]);
+            own.advance(1);
+          }
+          own.endStroke();
+        };
+        line('teal', -65, -35, 200);
+        line('rose', 0, 30, 200, 0.12); // a light tint
+        line('umber', 70, 70, 2600); // so fast that the paint only catches the bumps of the paper
+        own.advance(170);
+        own.dryNow();
+        own.advance(30);
+        const copy = document.createElement('canvas');
+        [copy.width, copy.height] = [canvas.width, canvas.height];
+        const context = copy.getContext('2d')!;
+        const shot = () => {
+          context.drawImage(canvas, 0, 0);
+          return context.getImageData(0, 0, copy.width, copy.height);
+        };
+        const shown = shot();
+        own.setTuning({ relief: 0 }); // the bumps of the paper would disturb measuring a pale outline
+        own.advance(0);
+        const flat = shot();
+        own.stop();
+        return { data: shown.data, width: shown.width, flat };
+      };
+      const before = await paint(false);
+      const after = await paint(true);
+      const { width } = after;
+
+      /** How much the left outline of a stroke jumps about from row to row, in pixels. */
+      const jumps = ({ flat: { data } }: typeof before, from: number, color: number, limit: number) => {
+        const outline: number[] = [];
+        for (let y = 120; y < 300; y += 1) {
+          const light = (x: number) => data[(y * width + x) * 4 + color]!;
+          let x = from + Math.round((y - 60) * 0.3);
+          while (x < width - 1 && light(x) >= limit) x += 1;
+          outline.push(x - (limit - light(x)) / Math.max(1, light(x - 1) - light(x)));
+        }
+        let sum = 0;
+        for (let i = 1; i + 1 < outline.length; i += 1) {
+          sum += Math.abs(outline[i + 1]! - 2 * outline[i]! + outline[i - 1]!);
+        }
+        return sum / (outline.length - 2);
+      };
+      /** How far apart the two are here, on average and at most. */
+      const apart = (x: number, y: number, wide: number, tall: number) => {
+        let sum = 0;
+        let most = 0;
+        for (let row = y; row < y + tall; row += 1) {
+          for (let i = (row * width + x) * 4; i < (row * width + x + wide) * 4; i += 1) {
+            const by = Math.abs(after.data[i]! - before.data[i]!);
+            sum += by;
+            most = Math.max(most, by);
+          }
+        }
+        return { mean: sum / (wide * tall * 4), most };
+      };
+      const pixel = (x: number, y: number) => [...after.data.slice((y * width + x) * 4, (y * width + x) * 4 + 3)];
+      return {
+        left,
+        teal: [jumps(before, 0, 0, 160), jumps(after, 0, 0, 160)],
+        pale: [jumps(before, 205, 1, 240), jumps(after, 205, 1, 240)],
+        wash: apart(130, 180, 40, 60),
+        paper: apart(5, 150, 40, 250),
+        speckle: apart(470, 120, 80, 180),
+        inWash: pixel(150, 210),
+      };
+    });
+
+    expect(result.left).toBe(1);
+    expect(result.inWash[0]).toBeLessThan(120); // the measured places are where the paint is
+    for (const [before, after] of [result.teal, result.pale] as [number, number][]) {
+      expect(before).toBeGreaterThan(0.15);
+      expect(after).toBeLessThan(before * 0.65); // the outline itself is not straight either
+    }
+    expect(result.wash.most).toBeLessThanOrEqual(3); // of 255, and hardly anywhere
+    expect(result.wash.mean).toBeLessThan(0.05);
+    expect(result.paper.mean).toBeLessThan(0.1);
+    expect(result.speckle.mean).toBeGreaterThan(0); // so there is speckle there
+    expect(result.speckle.mean).toBeLessThan(4);
+    await page.close();
+  });
+
   it('says so when a picture cannot be made, because the graphics went or the sheet was closed', async () => {
     const page = await openEngine();
     const result = await page.evaluate(async () => {

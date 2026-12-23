@@ -190,15 +190,26 @@ Passed on the Duo in version 24.
 
 - Every sheet is 951 x 934 from the start (`drawingSize.ts`), so it fills the phone closed, open and upright. The phone then only shows more or less of the same sheet, and nothing has to grow while there is wet paint on it. It takes 38% more cells than before, and about 46 MB more graphics memory.
 - Paper bumps, grain, `ways` and all chances are placed from the middle of the page (`origin` in the shaders), so a sheet of another size has the same paper under the painting. A test paints on two sizes and compares. **Anything new that depends on the place on the page must subtract `origin`.**
-- `src/ui/view.ts` works out what the screen shows. It never goes beyond the paper, so there are no bands. Closed, zooming out stops at 73%. Zooming in stops at 300%, because edges of strokes fall into steps beyond that.
+- `src/ui/view.ts` works out what the screen shows. It never goes beyond the paper, so there are no bands. Closed, zooming out stops at 73%. Zooming in stops at 300%, because edges of strokes fell into steps beyond that. Version 26 smooths those, so it could go further if the owner wants to.
 - `src/ui/twoFingers.ts` waits until a finger has moved 6 units, because a resting hand shifts a little. When the Pencil lands within half a second after the page began to move, it was the hand: the page goes back, and those touches count no more until they are lifted.
 - A finger that may paint waits a tenth of a second for a second finger. The Pencil never waits.
 - Brush size and speed count in page units, so zoomed in the brush looks larger, as a real one would.
 - A moved or zoomed page is drawn whole. Otherwise only the wet parts are drawn anew.
 
+## Smooth edges
+
+New in version 26, **not tested on the Duo yet**. The owner found the edges in a saved picture "a bit pixelated". One grid cell is about two pixels on the screen and three in a picture, so outlines went in small steps.
+
+- `viewFragment` now draws the painting into a sketch as large as the canvas (about 11 MB). `smoothFragment` draws that on the screen. It looks at 16 places up to 2.4 cells around a pixel to find which way an edge runs, and blends the colors along the edge, never across it. So edges stay as sharp and as dark as they were.
+- It leaves alone what only varies: where the colors around differ a lot, but not from one side to the other, it is the speckle of a dry brush. Smoothed too, that turned into worms. Bare paper and the inside of a wash change by a few of 255 at the very most. A test measures all this, also on a light tint.
+- Pictures go through the same two steps, with a margin around each square, or the squares would show.
+- It works on what is shown, not on the paint. So older paintings get smooth edges too, and `engineVersion` stays 1.
+- The smallest drops of Spatter, a few cells large, stay a little angular.
+- It is up to 23 look-ups for each pixel, in one more draw in a frame. **Ask for a speed test on the Duo after changing it.**
+
 ## Taking a picture
 
-New in version 25, **not tested on the Duo yet**.
+Passed on the Duo in version 25: a whole sheet took 2.3 seconds (0.9 MB), and what the screen shows 0.4 seconds.
 
 - `exportImage` draws the painting anew, sharper or smaller than the screen. A whole sheet at full detail is 2853 x 2802 pixels, three for a page unit. More would only be larger, not sharper.
 - That is far more than the Duo has drawn or read at once. So `picture.ts` draws squares of 512 x 512 pixels and reads them in parts of 262 KB, no larger than the pieces saving reads, one in a frame. A whole sheet takes about two and a half seconds at 60 frames a second.
@@ -209,7 +220,7 @@ New in version 25, **not tested on the Duo yet**.
 
 ## The recording
 
-New in version 25, **not tested on the Duo yet**.
+Passed on the Duo in version 25: painted again from the recording, the picture was exactly the same.
 
 - Every action since the first stroke stays with the painting, also what was undone. `keeper.ts` used to throw away what no copy needed any more; now it packs that and puts it under `replay/strokes/`. `openRecording` gives all of it, in order.
 - `recording.ts` packs a point of the Pencil in 24 bytes. That is about 8 KB for a second of painting, so about 5 MB for ten minutes without lifting the Pencil.
@@ -220,4 +231,4 @@ New in version 25, **not tested on the Duo yet**.
 - To play it: `pathOf` takes out what was undone, and `load` on an empty sheet paints it, with `watch` to look on.
 - Painting again runs at most two steps in a frame, so twice as fast as it was painted. **For Phase 5:** going straight to a late stage of a long painting would take minutes. It will need whole copies of the page at some stages, or patience.
 - Paintings from before version 25 have no recording, because their first strokes are gone.
-- "Check recording" in the lab paints the recording on an empty sheet and compares it with the painting. In Chrome both are exactly the same. On the Duo that is **not known** yet.
+- "Check recording" in the lab paints the recording on an empty sheet and compares it with the painting. Both are exactly the same, in Chrome and on the Duo (11 strokes, 5040 steps, 42.5 seconds).
