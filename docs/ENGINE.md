@@ -77,14 +77,15 @@ interface WatercolorEngine {
   undo(): void;                                      // back to just before the last stroke, wet paint included
   redo(): void;
 
-  // Saving goes through `copyTo`, see below. Putting a painting back is still to come.
+  // Saving goes through `copyTo`, see below.
+  load(saved: SavedPainting): Promise<number>;       // on a sheet that was just started; gives the steps painted again
   exportImage(options: { longEdge: number }): Promise<Blob>;
 
   stop(): void;
 }
 ```
 
-`createEngine({ onProblem, copyTo })`: `onProblem` reports trouble in plain words, such as the phone taking back its graphics memory. `copyTo` gets a copy of the painting in small pieces, over and over while it changes (`CopyReceiver` in `types.ts`). The engine does not know where they go; `src/ui/keeper.ts` stores them with `platform.files`. `setTuning`, `rest`, `wake`, `advance`, `workReport` and `inspect` exist for `/lab` and the tests.
+`createEngine({ onProblem, copyTo })`: `onProblem` reports trouble in plain words, such as the phone taking back its graphics memory. `copyTo` hears of everything that changes the painting (`did`), and gets a copy of it in small pieces, over and over while it changes (`CopyReceiver` in `types.ts`). The engine does not know where they go; `src/ui/keeper.ts` stores them with `platform.files`. `setTuning`, `rest`, `wake`, `advance`, `workReport`, `loseGraphics` and `inspect` exist for `/lab` and the tests.
 
 The mixing area on screens 10 and 11 is a second, small engine on its own canvas, using the same code.
 
@@ -132,16 +133,33 @@ Record every stroke with its samples, brush and timing, plus a small picture at 
 - One drawing command that runs too long makes the phone stop it, and Safari's graphics then stay dead (WebKit pull request 77629). Hand work over in short pieces with `flush`, and never start a frame while two are unfinished.
 - Never have the graphics chip add up which tiles are wet, and never ask it for anything back while painting. Every half second the engine used to do both, and the Duo lost its graphics in 9 of 19 first strokes. Without it, none of 20, then none of 40. A test checks this.
 - Tested apart on the Duo, the adding up alone lost the graphics on stroke 13, though nobody read the result. Why is **not known**. Until it is, be wary of any drawing that visits a whole tile of cells for each pixel.
-- Reading back 64 x 64 cells every half second while painting was fine in 20 of 20 strokes. That does not prove a whole page (about 36 MB) is safe. Saving should read small pieces, between strokes, and be tested on the Duo before anything is built on it.
+- Reading back 64 x 64 cells every half second while painting was fine in 20 of 20 strokes. That does not prove a whole page (about 36 MB) is safe. Saving reads small pieces, between strokes. The Duo passed that in version 21: 20 of 20 full wet pages.
 
-## How copies for saving are made
+## How a painting is saved and brought back
 
-Built in version 21 as a test. Whether the Duo takes it well is **not known yet**: nothing may be built on it before the owner has tested it.
+A stored painting is a copy of the page plus everything done since. The copies passed on the Duo in version 21. Bringing the painting back is from version 22 and **not tested on the Duo yet**.
+
+Making the copy:
 
 - `copier.ts` reads one piece of 64 x 64 cells in a frame, only between strokes, and never waits for the chip. A piece is at most 295 KB. A completely wet page has 165 pieces.
 - The wet layer only makes sense as it was at one moment, because water runs from cell to cell. So a copy first freezes it in seven textures of its own (36 MB more graphics memory). Only the wet parts are read, and only the textures whose paints are in use.
-- The finished picture is read as it is by then, and each piece carries its step. Nothing in the engine reads it back, so when strokes are painted again from the frozen moment, joining dry paint into a piece must be skipped for steps before the step of that piece.
+- The finished picture is read as it is by then, and each piece carries its step. Nothing in the engine reads it back, so when strokes are painted again from the frozen moment, joining dry paint into a piece is skipped for steps before the step of that piece (`withoutAhead`).
 - A new copy starts at the earliest 300 steps (5 seconds) after the one before, and once more when everything is dry. That is the most that would have to be painted again, plus the time one copy takes.
 - `keeper.ts` stores the wet layer in two places in turn, and writes the note that a copy is whole last. A crash halfway leaves the copy before.
-- Every piece carries a sum of its numbers. On opening, the lab checks the last copy and says whether it is whole.
+- Every piece carries a sum of its numbers. Damaged ones are left out on opening, and the lab says how many.
+- What is read while the graphics vanish is all zeros, which would look like bare paper, so it is thrown away.
+
+Everything done since:
+
+- All that changes the painting is an `Action`: strokes, drying at once, and the drying and look settings. It carries the step before which it was done. The same actions at the same steps paint the same picture, so **anything new that changes the painting must go through `act` in `engine.ts`**, and anything new the engine remembers between steps must go into `EngineState`.
+- `keeper.ts` stores actions within half a second, and at once when the person leaves. That half second is the most a crash can take. A piece of the finished picture is stored together with all actions before it, all or nothing.
+
+Bringing it back (`load`):
+
+- Four pieces in a frame, then at most two steps in a frame, like all other work. The page shows plain paper meanwhile, and strokes wait. After a crash that is a few seconds at most.
+- A stroke that was cut off is ended where it stopped.
+- When the phone cannot read its storage, nothing is written over it. Only the owner can choose new paper then.
+- Lost graphics bring the painting back without asking, at most twice in a minute.
+- `tests/restore.browser.test.ts` stops a painting six times, also halfway through a copy, and wants exactly the same picture as without any stop.
+- **Not handled:** the app open in two Safari tabs at once. Both would write to the same painting.
 - In Chrome, `finish()` does not wait for the graphics chip. A test that has to wait reads one pixel.

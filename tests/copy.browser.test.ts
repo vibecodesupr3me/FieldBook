@@ -58,8 +58,8 @@ describe('copying a painting', () => {
           return name === this.IMPLEMENTATION_COLOR_READ_TYPE ? this.FLOAT : getParameter.call(this, name);
         };
       }
-      // Not a whole number of pieces each way.
-      const [width, height, detail] = [200, 150, 3];
+      // Not a whole number of pieces each way, and the first stroke wets only part of some.
+      const [width, height, detail] = [170, 120, 3];
       const canvas = document.createElement('canvas');
       const picture = 16; // the texture after two sets of seven, `before` and `now`
       const wide = Math.ceil(width / 64);
@@ -93,7 +93,8 @@ describe('copying a painting', () => {
       let copies = 0;
       const finished = new Float32Array(width * height * detail * detail * 4);
       const receiver: CopyReceiver = {
-        begin(step, pieces) {
+        did() {},
+        begin({ step, pieces }) {
           if (pieces.some(({ layer }) => layer === 'wet')) gaps.push(step - (steps.at(-1) ?? -300));
           steps.push(step);
           // What this copy leaves out must still be as it was kept before.
@@ -115,7 +116,7 @@ describe('copying a painting', () => {
           if (step !== steps.at(-1)) wrong += 1;
           parts.forEach((part, i) => paste(wet[i]!, index, 1, part));
         },
-        end() {
+        async end() {
           copies += 1;
           const same = truth.some((set) =>
             set.every((texture, i) => texture.every((value, n) => value === wet[i]![n])),
@@ -205,7 +206,7 @@ describe('copying a painting', () => {
       });
       let copies = 0;
       const engine = window.engineModule.createEngine({
-        copyTo: { begin() {}, keep: async () => {}, end: () => (copies += 1) },
+        copyTo: { did() {}, begin() {}, keep: async () => {}, end: async () => void (copies += 1) },
       });
       const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
       await engine.start(document.createElement('canvas'), { width: 160, height: 128, paper: 'cold' });
@@ -250,7 +251,9 @@ describe('copying a painting', () => {
     const same = await page.evaluate(async () => {
       const pictures: string[] = [];
       let pieces = 0;
-      const receiver: CopyReceiver = { begin() {}, keep: async () => void (pieces += 1), end() {} };
+      const receiver: CopyReceiver = {
+        did() {}, begin() {}, keep: async () => void (pieces += 1), end: async () => {},
+      };
       for (const copyTo of [undefined, receiver]) {
         const canvas = document.createElement('canvas');
         const engine = window.engineModule.createEngine({ auto: false, copyTo });
@@ -297,7 +300,7 @@ describe('copying a painting', () => {
       let pieces = 0;
       const engine = window.engineModule.createEngine({
         auto: false,
-        copyTo: { begin() {}, keep: async () => void (pieces += 1), end() {} },
+        copyTo: { did() {}, begin() {}, keep: async () => void (pieces += 1), end: async () => {} },
       });
       const canvas = document.createElement('canvas');
       await engine.start(canvas, { width: 160, height: 128, paper: 'cold' });

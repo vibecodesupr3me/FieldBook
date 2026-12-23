@@ -1,5 +1,5 @@
-import type { PaperKind } from '../../engine';
-import type { ScreenInfo } from '../../platform';
+import { paints, type PaperKind, type Tool } from '../../engine';
+import type { Platform, ScreenInfo } from '../../platform';
 import type { FrameSummary } from './frameMeter';
 import type { SpeedResult } from './speedTest';
 
@@ -15,6 +15,13 @@ export interface Settings {
   tiltWidth: number;
   drySpeed: number;
 }
+
+export const tools: readonly [Tool, string][] = [
+  ['brush', 'Brush'],
+  ['water', 'Water'],
+  ['lift', 'Lift'],
+  ['spatter', 'Spatter'],
+];
 
 export interface Slider {
   key: keyof Settings;
@@ -44,13 +51,45 @@ export const startSettings = Object.fromEntries(
   sliders.map(({ key, start }) => [key, start]),
 ) as unknown as Settings;
 
+/** What lies on the desk: comes back with the painting. */
+export interface Desk {
+  settings: Settings;
+  paintId: string;
+  tool: Tool;
+}
+
+const deskKey = 'field-book.lab-desk';
+
+/** Anything that is missing or makes no sense gets its usual value. */
+export function readDesk(storage: Platform['storage']): Desk {
+  let kept: Partial<Desk> = {};
+  try {
+    kept = (JSON.parse(storage.read(deskKey) ?? '{}') as Partial<Desk> | null) ?? {};
+  } catch {
+    // Damaged, so the usual values.
+  }
+  const settings = { ...startSettings };
+  for (const { key, min, max } of sliders) {
+    const value = kept.settings?.[key];
+    if (typeof value === 'number' && value >= min && value <= max) settings[key] = value;
+  }
+  return {
+    settings,
+    paintId: paints.find(({ id }) => id === kept.paintId)?.id ?? 'teal',
+    tool: tools.find(([kind]) => kind === kept.tool)?.[0] ?? 'brush',
+  };
+}
+
+export const writeDesk = (storage: Platform['storage'], desk: Desk) =>
+  storage.write(deskKey, JSON.stringify(desk));
+
 const frames = (summary: FrameSummary | null) =>
   summary
     ? `${summary.perSecond} frames/s, slowest frame ${summary.slowest} ms, ${summary.frames} frames`
     : 'not measured';
 
 /** Raise this with every change that goes to the phone, so reports can be told apart. */
-export const labVersion = 'Round 3, version 21';
+export const labVersion = 'Round 3, version 22';
 
 export function buildLabReport(
   device: string,
@@ -71,7 +110,7 @@ export function buildLabReport(
     `While painting: ${frames(painting)}`,
     `Whole page wet: ${frames(speed?.wholePageWet ?? null)}`,
     `While copying: ${frames(reading)}`,
-    ...copying.map((line) => `Copies: ${line}`),
+    ...copying.map((line) => `Saving: ${line}`),
     `Paper: ${paper}`,
     ...sliders.map(({ key, label, show }) => `${label}: ${show(settings[key])}`),
     'Log:',

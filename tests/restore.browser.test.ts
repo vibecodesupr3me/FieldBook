@@ -1,0 +1,343 @@
+// Stops a painting halfway, again and again, and checks that it goes on as if nothing happened.
+import type { Page } from 'playwright-core';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Action, Deed, WatercolorEngine } from '../src/engine';
+import { startBrowser } from './browser';
+
+declare global {
+  interface Window {
+    keeperModule: typeof import('../src/ui/keeper');
+    tools: ReturnType<typeof makeTools>;
+  }
+}
+
+let browser: Awaited<ReturnType<typeof startBrowser>>;
+
+beforeAll(async () => {
+  browser = await startBrowser();
+}, 60_000);
+
+afterAll(() => browser?.close());
+
+// Not a whole number of pieces each way.
+const sheet = { width: 170, height: 120, paper: 'cold' as const };
+
+/** Runs in the page. */
+function makeTools(sheet: { width: number; height: number; paper: 'cold' }) {
+  type Stored = Map<string, unknown>;
+  const memory = (stored: Stored) => ({
+    write: async (changes: ReadonlyMap<string, unknown>) => {
+      const copies = [...changes].map(([name, value]) => [name, structuredClone(value)] as const);
+      for (const [name, value] of copies) {
+        if (value === null) stored.delete(name);
+        else stored.set(name, value);
+      }
+    },
+    read: async (name: string) => structuredClone(stored.get(name)),
+    names: async (start: string) => [...stored.keys()].filter((name) => name.startsWith(start)),
+    protect: async () => true,
+  });
+
+  /** Opens the painting in the storage, or starts one, as the lab does. */
+  async function open(stored: Stored | null) {
+    const { Keeper, openLast } = window.keeperModule;
+    const files = memory(stored ?? new Map());
+    const opened = stored?.size ? await openLast(files) : null;
+    const canvas = document.createElement('canvas');
+    const keeper = stored ? new Keeper(files) : null;
+    let step = 0;
+    let dryPieces = 0;
+    const engine = window.engineModule.createEngine({
+      auto: false,
+      copyTo: keeper
+        ? {
+            did: (action) => {
+              step = action.step;
+              keeper.did(action);
+            },
+            begin: (copy) => keeper.begin(copy),
+            keep: async (piece) => {
+              await keeper.keep(piece);
+              if (piece.layer === 'dry') dryPieces += 1;
+            },
+            end: () => {
+              dryPieces = 0;
+              return keeper.end();
+            },
+          }
+        : undefined,
+    });
+    await engine.start(canvas, sheet);
+    if (opened) keeper!.resume(opened);
+    else keeper?.startNew(sheet);
+    engine.resize(sheet.width, sheet.height, 1);
+    let again = 0;
+    if (opened) {
+      const from = opened.latest.step;
+      again = await engine.load(opened.painting);
+      step = from + again;
+    }
+    return { engine, canvas, keeper, opened, step, again, midCopy: () => keeper!.busy && dryPieces > 1 };
+  }
+
+  /** Waits until the graphics chip is done, so that pieces keep coming. */
+  const breathe = async (canvas: HTMLCanvasElement) => {
+    canvas.getContext('webgl2')!.readPixels(0, 0, 1, 1, WebGL2RenderingContext.RGBA, WebGL2RenderingContext.UNSIGNED_BYTE, new Uint8Array(4));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+
+  const perform = (engine: WatercolorEngine, deed: Deed) => {
+    if (deed.kind === 'begin') engine.beginStroke(deed.brush, deed.first);
+    else if (deed.kind === 'add') engine.addSamples(deed.samples);
+    else if (deed.kind === 'end') engine.endStroke();
+    else if (deed.kind === 'dry') engine.dryNow();
+    else if (deed.kind === 'drying') engine.setDryingSpeed(deed.multiplier);
+    else engine.setTuning(deed.tuning);
+  };
+
+  const at = (x: number, y: number) => ({ x, y, tilt: 0.8, azimuth: 0, speed: 200, time: 0 });
+  const line = (
+    step: number,
+    tool: 'brush' | 'water' | 'lift' | 'spatter',
+    paintId: string,
+    size: number,
+    [x, y]: [number, number],
+    [toX, toY]: [number, number],
+  ): Action[] => [
+    {
+      step, kind: 'begin', first: at(x, y),
+      brush: { tool, size, mix: paintId ? [{ paintId, amount: 1 }] : [], water: 0.8, load: 0.6 },
+    },
+    ...[1, 2, 3, 4, 5, 6].map((i): Action => ({
+      step: step + i, kind: 'add', samples: [at(x + ((toX - x) * (i - 0.5)) / 6, y + ((toY - y) * (i - 0.5)) / 6), at(x + ((toX - x) * i) / 6, y + ((toY - y) * i) / 6)],
+    })),
+    { step: step + 6, kind: 'end' },
+  ];
+
+  return { memory, open, breathe, perform, line };
+}
+
+async function openPage(): Promise<Page> {
+  const page = await browser.open('engineModule', 'engine/index.ts');
+  await page.evaluate(
+    `import('/FieldBook/src/ui/keeper.ts').then((module) => { window.keeperModule = module; })`,
+  );
+  await page.evaluate(`window.tools = (${makeTools.toString()})(${JSON.stringify(sheet)})`);
+  return page;
+}
+
+describe('bringing a painting back', () => {
+  it('ends with exactly the same picture after six crashes as without any', async () => {
+    const page = await openPage();
+    const result = await page.evaluate(async () => {
+      const { open, breathe, perform, line } = window.tools;
+      const script: Action[] = [
+        { step: 0, kind: 'drying', multiplier: 5 },
+        ...line(0, 'brush', 'teal', 50, [-70, -40], [70, -40]),
+        ...line(110, 'brush', 'rose', 44, [-60, 0], [60, -30]),
+        { step: 200, kind: 'tuning', tuning: { edge: 0.9, grain: 1 } },
+        ...line(330, 'water', '', 40, [-20, -20], [20, -10]),
+        ...line(420, 'spatter', 'indigo', 50, [-50, 40], [60, 45]),
+        { step: 560, kind: 'dry' },
+        ...line(600, 'lift', '', 40, [-80, -40], [60, 0]),
+        { step: 640, kind: 'drying', multiplier: 3 },
+        ...line(660, 'brush', 'yellow', 60, [-60, 50], [70, -50]),
+        ...line(900, 'brush', 'violet', 24, [-80, 10], [80, 30]),
+      ];
+      const end = 1080; // the last strokes are still wet
+      // Before the first copy, between copies, and three times halfway through one.
+      const crashes = [
+        { step: 12, midCopy: false }, { step: 180, midCopy: false }, { step: 250, midCopy: true },
+        { step: 580, midCopy: true }, { step: 700, midCopy: true }, { step: 960, midCopy: false },
+      ];
+
+      const run = async (stored: Map<string, unknown> | null) => {
+        const log: string[] = [];
+        let sheet = await open(stored);
+        let { step } = sheet;
+        let next = 0;
+        let ahead = 0;
+        let mostAgain = 0;
+        let painting = false;
+        const plan = stored ? [...crashes] : [];
+        while (step < end) {
+          for (; script[next] && script[next]!.step <= step; next += 1) {
+            const deed = script[next]!;
+            perform(sheet.engine, deed);
+            if (deed.kind === 'dry') step += 1;
+            painting = deed.kind === 'begin' || (painting && deed.kind !== 'end');
+          }
+          const count = Math.min(6, end - step, (script[next]?.step ?? end) - step);
+          sheet.engine.advance(count);
+          step += count;
+          if (!stored) continue;
+          sheet.keeper!.flush();
+          await breathe(sheet.canvas);
+          const crash = plan[0];
+          if (!crash || painting || step < crash.step || (crash.midCopy && !sheet.midCopy())) continue;
+          // Everything is gone but the storage. The old keeper must not write there any more.
+          plan.shift();
+          stored = new Map(stored);
+          sheet.engine.stop();
+          const before = step;
+          sheet = await open(stored);
+          step = sheet.step;
+          const { painting: saved, latest } = sheet.opened!;
+          ahead += saved.pieces.filter((piece) => piece.layer === 'dry' && piece.step > latest.step).length;
+          mostAgain = Math.max(mostAgain, sheet.again);
+          log.push(`crash at ${before}, back at ${step}, copy of ${latest.step}, ${saved.pieces.length} pieces`);
+          if (sheet.opened!.bad > 0) log.push('BAD');
+        }
+        const { anyWet, secondsUntilDry } = sheet.engine.wetness();
+        const wet = sheet.canvas.toDataURL();
+        sheet.engine.dryNow();
+        sheet.engine.advance(200);
+        return { log, wet, dry: sheet.canvas.toDataURL(), anyWet, secondsUntilDry, ahead, left: plan.length, mostAgain };
+      };
+      const calm = await run(null);
+      const stormy = await run(new Map());
+      return {
+        log: stormy.log,
+        left: stormy.left,
+        ahead: stormy.ahead,
+        mostAgain: stormy.mostAgain,
+        wetSame: calm.wet === stormy.wet,
+        drySame: calm.dry === stormy.dry,
+        wasWet: calm.anyWet && calm.wet !== calm.dry,
+        time: calm.secondsUntilDry === stormy.secondsUntilDry,
+      };
+    });
+    expect(result, result.log.join('\n')).toMatchObject({
+      left: 0, wetSame: true, drySame: true, wasWet: true, time: true,
+    });
+    expect(result.log.join()).not.toContain('BAD');
+    // Some pieces of the finished picture were from after the copy: the hardest case.
+    expect(result.ahead).toBeGreaterThan(0);
+    expect(result.mostAgain).toBeGreaterThan(0);
+    await page.close();
+  }, 120_000);
+
+  it('ends a stroke that was cut off, and comes back the same a second time', async () => {
+    const page = await openPage();
+    const result = await page.evaluate(async () => {
+      const { open, breathe, perform, line } = window.tools;
+      const stored = new Map<string, unknown>();
+      const first = await open(stored);
+      for (const deed of line(0, 'brush', 'teal', 50, [-70, 0], [70, 0]).slice(0, 5)) {
+        perform(first.engine, deed);
+        first.engine.advance(1);
+      }
+      first.keeper!.flush();
+      await breathe(first.canvas);
+      const once = new Map(stored);
+      first.engine.stop();
+      const second = await open(once);
+      const picture = second.canvas.toDataURL();
+      const actions = second.opened!.painting.actions.map(({ kind }) => kind);
+      second.keeper!.flush();
+      await breathe(second.canvas);
+      const twice = new Map(once);
+      const third = await open(twice);
+      return {
+        actions,
+        ended: third.opened!.painting.actions.at(-1)!.kind,
+        same: third.canvas.toDataURL() === picture,
+        wet: third.engine.wetness().anyWet,
+      };
+    });
+    expect(result.actions).toEqual(['begin', 'add', 'add', 'add', 'add']);
+    expect(result).toMatchObject({ ended: 'end', same: true, wet: true });
+    await page.close();
+  }, 60_000);
+
+  it('says so when a painting cannot be put back, and stores nothing over it', async () => {
+    const page = await openPage();
+    const result = await page.evaluate(async () => {
+      const deeds: string[] = [];
+      let copies = 0;
+      const engine = window.engineModule.createEngine({
+        copyTo: {
+          did: ({ kind }) => void deeds.push(kind),
+          begin: () => void (copies += 1),
+          keep: async () => {},
+          end: async () => {},
+        },
+      });
+      await engine.start(document.createElement('canvas'), { width: 170, height: 120, paper: 'cold' });
+      engine.resize(170, 120, 1);
+      const unreadable = { step: 0, kind: 'begin', brush: null } as unknown as Action;
+      const failed = await engine
+        .load({ state: null, pieces: [], actions: [unreadable] })
+        .then(() => false, () => true);
+      for (const deed of window.tools.line(0, 'brush', 'teal', 50, [-50, 0], [50, 0])) {
+        window.tools.perform(engine, deed);
+      }
+      for (let i = 0; i < 20; i += 1) await new Promise((resolve) => requestAnimationFrame(resolve));
+      return { failed, deeds, copies };
+    });
+    expect(result).toEqual({ failed: true, deeds: [], copies: 0 });
+    await page.close();
+  }, 60_000);
+
+  it('takes at most two steps in a frame, shows plain paper, and keeps strokes made meanwhile', async () => {
+    const page = await openPage();
+    const result = await page.evaluate(async () => {
+      const { open, perform, line } = window.tools;
+      const stored = new Map<string, unknown>();
+      const first = await open(stored);
+      for (const deed of line(0, 'brush', 'teal', 50, [-70, 0], [70, 0])) {
+        perform(first.engine, deed);
+        first.engine.advance(1);
+      }
+      first.engine.advance(60);
+      first.engine.setDryingSpeed(1); // so that the storage knows how far the paint got
+      first.keeper!.flush();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const opened = await window.keeperModule.openLast(window.tools.memory(stored));
+      first.engine.stop();
+
+      const proto = WebGL2RenderingContext.prototype;
+      const frames = new Map<unknown, Set<number>>();
+      const original = proto.uniform1ui;
+      proto.uniform1ui = function (place, step) {
+        const now = document.timeline.currentTime;
+        frames.set(now, (frames.get(now) ?? new Set()).add(step));
+        return original.call(this, place, step);
+      };
+      const deeds: Action[] = [];
+      const engine = window.engineModule.createEngine({
+        copyTo: { did: (action) => void deeds.push(action), begin() {}, keep: async () => {}, end: async () => {} },
+      });
+      const canvas = document.createElement('canvas');
+      await engine.start(canvas, { width: 170, height: 120, paper: 'cold' });
+      engine.resize(170, 120, 1);
+      const over = engine.load(opened!.painting);
+      const context = document.createElement('canvas').getContext('2d')!;
+      context.drawImage(canvas, 0, 0);
+      const colors = new Set<string>();
+      const { data } = context.getImageData(0, 0, 170, 120);
+      for (let i = 0; i < data.length; i += 4) colors.add(data.slice(i, i + 3).join());
+      const [stroke] = line(0, 'brush', 'rose', 30, [0, 50], [0, 50]);
+      perform(engine, stroke!);
+      engine.endStroke();
+      const during = deeds.length;
+      // Leaving the app halfway stops the work; it goes on afterwards.
+      for (let i = 0; i < 4; i += 1) await new Promise((resolve) => requestAnimationFrame(resolve));
+      engine.rest();
+      const before = frames.size;
+      for (let i = 0; i < 10; i += 1) await new Promise((resolve) => requestAnimationFrame(resolve));
+      const resting = frames.size - before;
+      engine.wake();
+      const steps = await over;
+      const most = Math.max(...[...frames.values()].map((each) => each.size));
+      return { colors: [...colors], during, resting, steps, most, after: deeds.map(({ kind, step }) => [kind, step]) };
+    });
+    expect(result.colors).toEqual(['252,251,248']);
+    expect(result).toMatchObject({ during: 0, resting: 0 });
+    expect(result.most).toBeLessThanOrEqual(2);
+    expect(result.steps).toBeGreaterThan(60);
+    // Not written down again while coming back, and the new stroke comes after all that.
+    expect(result.after).toEqual([['begin', result.steps], ['end', result.steps]]);
+    await page.close();
+  }, 60_000);
+});

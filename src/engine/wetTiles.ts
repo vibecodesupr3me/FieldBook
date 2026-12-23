@@ -27,6 +27,14 @@ const rimWidth = 6;
 /** Water added to a wet page mostly runs outwards. */
 const staysPut = 0.5;
 
+export interface TilesState {
+  soak: number;
+  steps: number;
+  finishNow: boolean;
+  lists: Record<'left' | 'guess' | 'base' | 'laid' | 'guessBase' | 'age', Float64Array> &
+    Record<'after' | 'deep', Uint16Array>;
+}
+
 const waterIn = (seconds: number) =>
   Math.max(0, (seconds - spare - secondsDamp) / secondsPerWater);
 
@@ -59,6 +67,23 @@ export class WetTiles {
     this.after = new Uint16Array(count);
     this.deep = new Uint16Array(count);
     this.age = new Float64Array(count).fill(-1);
+  }
+
+  /** Everything needed to go on from here later. */
+  state(): TilesState {
+    const { soak, steps, finishNow, left, guess, base, laid, guessBase, age, after, deep } = this;
+    const lists = { left, guess, base, laid, guessBase, age, after, deep };
+    return { soak, steps, finishNow, lists: structuredClone(lists) };
+  }
+
+  /** Goes on from an earlier state of a page of the same size. */
+  restore({ soak, steps, finishNow, lists }: TilesState) {
+    Object.assign(this, { soak, steps, finishNow });
+    for (const name of ['left', 'guess', 'base', 'laid', 'guessBase', 'age'] as const) {
+      this[name].set(lists[name]);
+    }
+    this.after.set(lists.after);
+    this.deep.set(lists.deep);
   }
 
   /** `soak` is how much of the brush's water a wet page still takes. */
