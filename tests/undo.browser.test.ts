@@ -221,7 +221,7 @@ describe('undo and redo', () => {
       // The same, without ever painting what was undone.
       const { path, whole } = window.engineModule.pathOf(undone.log);
       const { engine, look } = await open();
-      await engine.load({ state: null, pieces: [], actions: path.slice(0, path.findIndex(({ kind }) => kind === 'dry')) });
+      await engine.load({ size: { width: 170, height: 120 }, state: null, pieces: [], actions: path.slice(0, path.findIndex(({ kind }) => kind === 'dry')) });
       const strokes = path.filter(({ kind }) => kind === 'begin').length;
       engine.advance(90);
       const time = engine.wetness().secondsUntilDry;

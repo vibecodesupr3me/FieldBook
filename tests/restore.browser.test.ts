@@ -39,7 +39,7 @@ function makeTools(sheet: { width: number; height: number; paper: 'cold' }) {
   });
 
   /** Opens the painting in the storage, or starts one, as the lab does. */
-  async function open(stored: Stored | null) {
+  async function open(stored: Stored | null, on = sheet) {
     const { Keeper, openLast } = window.keeperModule;
     const files = memory(stored ?? new Map());
     const opened = stored?.size ? await openLast(files) : null;
@@ -68,9 +68,9 @@ function makeTools(sheet: { width: number; height: number; paper: 'cold' }) {
           }
         : undefined,
     });
-    await engine.start(canvas, sheet);
-    if (opened) keeper!.resume(opened);
-    else keeper?.startNew(sheet);
+    await engine.start(canvas, on);
+    if (opened) keeper!.resume(opened, on);
+    else keeper?.startNew(on);
     engine.resize(sheet.width, sheet.height, 1);
     let again = 0;
     if (opened) {
@@ -78,6 +78,7 @@ function makeTools(sheet: { width: number; height: number; paper: 'cold' }) {
       again = await engine.load(opened.painting);
       const last = actions.at(-1);
       step = last ? (last.kind === 'skip' ? last.to : last.step) : (state?.steps ?? 0);
+      if (last?.kind === 'dry') step += 1; // it takes a step of its own
     }
     return { engine, canvas, keeper, opened, step, again, midCopy: () => keeper!.busy && pieces > 1 };
   }
@@ -118,7 +119,30 @@ function makeTools(sheet: { width: number; height: number; paper: 'cold' }) {
     { step: step + 6, kind: 'end' },
   ];
 
-  return { memory, open, breathe, perform, line };
+  /** How many color values differ, and by how much at most. */
+  const apart = async (...pictures: [string, string]) => {
+    const [one, two] = await Promise.all(
+      pictures.map(async (source) => {
+        const image = new Image();
+        image.src = source;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        [canvas.width, canvas.height] = [image.width, image.height];
+        const context = canvas.getContext('2d')!;
+        context.drawImage(image, 0, 0);
+        return context.getImageData(0, 0, canvas.width, canvas.height).data;
+      }),
+    );
+    let [many, most] = [0, 0];
+    one!.forEach((value, i) => {
+      const by = Math.abs(value - two![i]!);
+      if (by > 0) many += 1;
+      most = Math.max(most, by);
+    });
+    return { many, most };
+  };
+
+  return { memory, open, breathe, perform, line, apart };
 }
 
 async function openPage(): Promise<Page> {
@@ -258,6 +282,81 @@ describe('bringing a painting back', () => {
     await page.close();
   });
 
+  it('puts a wet painting in the middle of a larger sheet, as if it had always been there', async () => {
+    const page = await openPage();
+    const result = await page.evaluate(async (paper) => {
+      const { open, breathe, perform, line, apart } = window.tools;
+      const small = { width: 300, height: 120, paper };
+      const large = { ...small, height: small.height + 256 };
+      // Away from the edge of the small sheet, where water has to stop. The last one crosses it.
+      const script = [
+        ...line(0, 'brush', 'teal', 30, [-130, -14], [130, 6]),
+        ...line(60, 'brush', 'yellow', 26, [-10, 10], [50, -10]),
+        // Undo makes a new copy at once: now with dry paint still on its way to the finished picture.
+        ...line(80, 'brush', 'violet', 26, [-40, 10], [-10, -10]),
+        { step: 100, kind: 'jump', to: -1, moment: 0 } as Action,
+        { step: 100, kind: 'dry' } as Action,
+        ...line(160, 'brush', 'rose', 30, [-40, 8], [50, 0]),
+        ...line(280, 'spatter', 'indigo', 24, [-40, 0], [40, 0]),
+        ...line(310, 'brush', 'coral', 50, [0, -20], [20, 170]),
+      ];
+      const end = 380;
+      /** Closes at these steps. The sheet is large from the second opening on, or always. */
+      const run = async (closings: number[], first: typeof small) => {
+        let stored = new Map<string, unknown>();
+        let now = await open(stored, first);
+        let { step } = now;
+        let next = 0;
+        const log: string[] = [];
+        while (step < end) {
+          for (; script[next] && script[next]!.step <= step; next += 1) {
+            perform(now.engine, script[next]!);
+            if (script[next]!.kind === 'dry') step += 1;
+          }
+          now.engine.advance(1);
+          step += 1;
+          now.keeper!.flush();
+          await breathe(now.canvas);
+          if (step !== closings[0]) continue;
+          closings.shift();
+          stored = new Map(stored);
+          now.engine.stop();
+          now = await open(stored, large);
+          step = now.step;
+          const { size, state, pieces } = now.opened!.painting;
+          log.push(
+            `${size.height}, copy of ${state?.steps ?? 0}, ${state?.toFinish.length} on their way, ${pieces.length > 0}, ${now.opened!.bad}`,
+          );
+        }
+        now.engine.resize(large.width, large.height, 1);
+        const wet = now.canvas.toDataURL();
+        now.engine.dryNow();
+        now.engine.advance(200);
+        const { paint } = now.engine.inspect();
+        now.engine.undo();
+        now.engine.advance(1);
+        return { log, wet, paint, dry: now.canvas.toDataURL(), anyWet: now.engine.wetness().anyWet };
+      };
+      // Closed again before the large sheet has a copy of its own, and once more when it has.
+      const grown = await run([150, 105, 350], small);
+      const always = await run([], large);
+      const { log, anyWet, paint } = grown;
+      const looks = [await apart(grown.wet, always.wet), await apart(grown.dry, always.dry)];
+      return { log, anyWet, paint, looks };
+    }, sheet.paper);
+    expect(result, JSON.stringify(result)).toMatchObject({ anyWet: true, paint: 0 });
+    // Not to the last bit: on the small sheet the brush's place is rounded a little differently.
+    for (const { many, most } of result.looks) {
+      expect(most, JSON.stringify(result)).toBeLessThanOrEqual(3);
+      expect(many, JSON.stringify(result)).toBeLessThan(400);
+    }
+    expect(result.log[0]).toContain('1 on their way');
+    const heights = result.log.map((line) => line.split(', ')[0]);
+    expect(heights, result.log.join('; ')).toEqual(['120', '120', '376']);
+    expect(result.log.every((line) => line.endsWith('true, 0')), result.log.join('; ')).toBe(true);
+    await page.close();
+  });
+
   it('ends a stroke that was cut off, and comes back the same a second time', async () => {
     const page = await openPage();
     const result = await page.evaluate(async () => {
@@ -309,7 +408,7 @@ describe('bringing a painting back', () => {
       engine.resize(170, 120, 1);
       const unreadable = { step: 0, kind: 'begin', brush: null } as unknown as Action;
       const failed = await engine
-        .load({ state: null, pieces: [], actions: [unreadable] })
+        .load({ size: { width: 170, height: 120 }, state: null, pieces: [], actions: [unreadable] })
         .then(() => false, () => true);
       for (const deed of window.tools.line(0, 'brush', 'teal', 50, [-50, 0], [50, 0])) {
         window.tools.perform(engine, deed);

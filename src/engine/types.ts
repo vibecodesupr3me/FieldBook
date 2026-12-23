@@ -122,6 +122,8 @@ export interface EngineState {
 
 /** A stored copy, and what was done since. */
 export interface SavedPainting {
+  /** Of the sheet the copy was made of. A larger sheet gets the painting in its middle. */
+  size: { width: number; height: number };
   /** Null for an empty page on which nothing had been done yet. */
   state: EngineState | null;
   pieces: readonly Piece[];
@@ -177,7 +179,7 @@ export interface WatercolorEngine {
   load(saved: SavedPainting): Promise<number>;
   /** The canvas changed size. Never touches the painting. */
   resize(width: number, height: number, pixelRatio: number): void;
-  /** Which page point sits in the middle of the canvas, and how large. */
+  /** Which page point sits in the middle of the canvas, and how large. Never touches the painting. */
   setView(view: { x: number; y: number; zoom: number }): void;
 
   beginStroke(brush: BrushState, first: PenSample): void;

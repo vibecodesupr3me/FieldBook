@@ -192,7 +192,7 @@ describe('keeping a painting', () => {
     first.did(end(402));
     await first.close();
     const second = new Keeper(files);
-    second.resume((await openLast(files))!);
+    second.resume((await openLast(files))!, sheet);
     expect([second.has(5, 1), second.has(5, 2)]).toEqual([true, false]);
     second.did(end(410));
     second.flush();
@@ -234,7 +234,7 @@ describe('keeping a painting', () => {
     ]);
     expect(stepsOf(opened.painting.actions)).toEqual([12]);
     const keeper = new Keeper(files);
-    keeper.resume(opened);
+    keeper.resume(opened, sheet);
     keeper.did(begin(20, 1));
     await copy(keeper, 300, [], [[5, 1], [12, 2]]);
     keeper.did(begin(310, 2));
@@ -242,6 +242,42 @@ describe('keeping a painting', () => {
     expect((await openLast(files))!.painting.pieces).toEqual(listed([], [[5, 3], [12, 2]]).map(piece));
     // Nothing is left but what the two copies need.
     expect([...kept.keys()].filter((name) => /wet|actions\/0000000[34]/.test(name))).toEqual([]);
+  });
+
+  it('goes on with a painting on a larger sheet, and stores all of it anew', async () => {
+    const { files } = memory();
+    const first = await newKeeper(files);
+    await copy(first, 10, [1], [[5, 1], [7, 2]]);
+    first.did(begin(20, 1));
+    await first.close();
+    // As versions 22 and 23 wrote it: the size only once, with the sheet.
+    const latest = (await files.read('painting/latest')) as { copies: { size?: unknown }[] };
+    for (const each of latest.copies) delete each.size;
+    await files.write(new Map([['painting/latest', latest]]));
+
+    const larger: Sheet = { ...sheet, height: sheet.height + 256 };
+    const { width, height } = sheet;
+    const resume = async () => {
+      const opened = (await openLast(files))!;
+      expect(opened.painting.size).toEqual({ width, height });
+      const keeper = new Keeper(files);
+      keeper.resume(opened, larger);
+      return { keeper, opened };
+    };
+    // Closed before anything new was copied: still the small painting, with what came after.
+    const second = await resume();
+    second.keeper.did(end(30));
+    await second.keeper.close();
+    const { keeper, opened } = await resume();
+    expect(stepsOf(opened.painting.actions)).toEqual([20, 30]);
+    expect(keeper.has(5, 1)).toBe(false);
+    expect(await copy(keeper, 400, [1], [[5, 1], [7, 2]])).toHaveLength(3);
+    const grown = (await openLast(files))!;
+    expect(grown.painting.size).toEqual({ width, height: larger.height });
+    expect(grown.latest.sheet).toEqual(larger);
+    expect(grown.painting.pieces).toHaveLength(3);
+    // The older copy, from before the stroke, still knows how large it was.
+    expect(grown.latest.copies.map(({ size }) => size?.height)).toEqual([height, larger.height]);
   });
 
   it('leaves out pieces that are missing or damaged, and says how many', async () => {
@@ -255,7 +291,7 @@ describe('keeping a painting', () => {
     expect(opened.painting.pieces).toHaveLength(0);
     // Said once. The next copy no longer counts on them.
     const next = new Keeper(files);
-    next.resume(opened);
+    next.resume(opened, sheet);
     expect(next.has(5, 1)).toBe(false);
     await copy(next, 400, [1], [[6, 2]]);
     expect((await openLast(files))!.bad).toBe(0);
@@ -291,7 +327,9 @@ describe('keeping a painting', () => {
     await newKeeper(files);
     await settled();
     expect([...kept.keys()]).toEqual(['painting/latest']);
-    expect((await openLast(files))!.painting).toEqual({ state: null, pieces: [], actions: [] });
+    const { width, height } = sheet;
+    const empty = { size: { width, height }, state: null, pieces: [], actions: [] };
+    expect((await openLast(files))!.painting).toEqual(empty);
   });
 
   it('keeps trying when the phone is full, and loses nothing nor its order', async () => {

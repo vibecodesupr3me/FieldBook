@@ -61,9 +61,8 @@ interface WetSummary {
 
 interface WatercolorEngine {
   start(canvas: HTMLCanvasElement, page: { width: number; height: number; paper: PaperKind }): Promise<void>;
-  growPage(width: number, height: number): void;     // the phone was opened; keeps the painting centered, never shrinks a side
   resize(width: number, height: number, pixelRatio: number): void; // the canvas changed size; never touches the painting
-  setView(view: { x: number; y: number; zoom: number }): void;
+  setView(view: { x: number; y: number; zoom: number }): void; // the page point in the middle of the canvas, and how large
 
   beginStroke(brush: BrushState, first: PenSample): void;
   addSamples(samples: PenSample[]): void;
@@ -79,7 +78,7 @@ interface WatercolorEngine {
   history(): History;                                // how far both can go, and whether it is painting something again
 
   // Saving goes through `copyTo`, see below.
-  load(saved: SavedPainting): Promise<number>;       // on a sheet that was just started; gives the steps painted again
+  load(saved: SavedPainting): Promise<number>;       // on a sheet that was just started, as large or larger; gives the steps painted again
   exportImage(options: { longEdge: number }): Promise<Blob>;
 
   stop(): void;
@@ -100,7 +99,7 @@ Record every stroke with its samples, brush and timing, plus a small picture at 
 - 60 frames per second during a normal stroke. Never below 30 with the whole page wet.
 - If it falls behind, the water slows slightly. Never change the detail during a painting, because undo and Replay would then give a different picture. If the Duo is too slow, choose one coarser grid for everyone.
 - Read all Pencil points between frames (`getCoalescedEvents`) so fast curves stay smooth.
-- At least 20 undo steps, within a memory limit: one full copy of a wet page is about 36 MB. Store what changed, and rebuild older steps from the recorded strokes.
+- At least 20 undo steps, within a memory limit: one full copy of a wet page is about 50 MB (36 MB before version 24). Store what changed, and rebuild older steps from the recorded strokes.
 
 ## Tests
 
@@ -138,11 +137,11 @@ Record every stroke with its samples, brush and timing, plus a small picture at 
 
 ## How a painting is saved and brought back
 
-A stored painting is a copy of the page plus everything done since. Copying passed on the Duo in version 21, and bringing the painting back in version 22, also after the graphics were taken away on purpose. Version 23 changed how copies are made and stored, because of undo. That is **not tested on the Duo yet**.
+A stored painting is a copy of the page plus everything done since. Copying passed on the Duo in version 21, and bringing the painting back in version 22, also after the graphics were taken away on purpose. Version 23 changed how copies are made and stored, because of undo, and passed too.
 
 Making the copy:
 
-- `copier.ts` reads one piece of 64 x 64 cells in a frame, only between strokes, and never waits for the chip. A piece is at most 295 KB. A completely wet page has 165 pieces.
+- `copier.ts` reads one piece of 64 x 64 cells in a frame, only between strokes, and never waits for the chip. A piece is at most 295 KB. A completely wet page has 225 pieces (165 before version 24).
 - The page only makes sense as it was at one moment, because water runs from cell to cell. So a copy is read from a snapshot, the same kind that undo uses (see below). Only the wet parts are read, and only the textures whose paints are in use.
 - Every look of a piece of the finished picture has a number, its version. A version that was stored before is not read again.
 - A new copy starts at the earliest 300 steps (5 seconds) after the one before, and once more when everything is dry. That is the most that would have to be painted again, plus the time one copy takes. While paint only dries, it waits 900 steps, to write less: a crash then only leaves the paint a little wetter.
@@ -166,12 +165,13 @@ Bringing it back (`load`):
 - `tests/restore.browser.test.ts` stops a painting again and again, also halfway through a copy and right after undo, and wants exactly the same picture as without any stop.
 - Undo starts anew then. It reaches back over the strokes that were painted again since the copy, and no further.
 - Paintings from version 22 still open (`upToDate` in `keeper.ts`).
+- Every copy knows how large its sheet was. A painting from a smaller sheet is put in the middle of the larger one (`placedOn` in `pieces.ts`), and the next copy stores all of it anew. This works only when the difference is a whole number of 128 cells on each side.
 - **Not handled:** the app open in two Safari tabs at once. Both would write to the same painting.
 - In Chrome, `finish()` does not wait for the graphics chip. A test that has to wait reads one pixel.
 
 ## Undo and redo
 
-New in version 23, **not tested on the Duo yet**.
+Passed on the Duo in version 23.
 
 - Undo goes to the moment just before the last stroke, with the wet paint of that moment. From there the paint goes on drying. Redo goes forward to the moments that were left, until something new is painted. The settings stay as they are, and "Dry it" is not a step of its own.
 - Each stroke begins with a snapshot (`snapshots.ts`): all that is wet, plus the version of every piece of the finished picture. A piece of the finished picture is put away only when it is about to change and a snapshot still needs it. So **anything that draws into the finished picture must call `snapshots.change` first**.
@@ -180,3 +180,15 @@ New in version 23, **not tested on the Duo yet**.
 - It reaches 20 to 30 strokes back. Only when the memory would be too small for even one more moment does it forget the oldest ones earlier.
 - The step number never goes back, because chance depends on it. After a jump the page is as it was, and the steps count on. A stored list shows that as a `skip`.
 - `tests/undo.browser.test.ts` compares every number of the page, with plenty of room and with little.
+
+## The sheet, zoom and moving
+
+New in version 24, **not tested on the Duo yet**.
+
+- Every sheet is 951 x 934 from the start (`drawingSize.ts`), so it fills the phone closed, open and upright. The phone then only shows more or less of the same sheet, and nothing has to grow while there is wet paint on it. It takes 38% more cells than before, and about 46 MB more graphics memory.
+- Paper bumps, grain, `ways` and all chances are placed from the middle of the page (`origin` in the shaders), so a sheet of another size has the same paper under the painting. A test paints on two sizes and compares. **Anything new that depends on the place on the page must subtract `origin`.**
+- `src/ui/view.ts` works out what the screen shows. It never goes beyond the paper, so there are no bands. Closed, zooming out stops at 73%. Zooming in stops at 300%, because edges of strokes fall into steps beyond that.
+- `src/ui/twoFingers.ts` waits until a finger has moved 6 units, because a resting hand shifts a little. When the Pencil lands within half a second after the page began to move, it was the hand: the page goes back, and those touches count no more until they are lifted.
+- A finger that may paint waits a tenth of a second for a second finger. The Pencil never waits.
+- Brush size and speed count in page units, so zoomed in the brush looks larger, as a real one would.
+- A moved or zoomed page is drawn whole. Otherwise only the wet parts are drawn anew.

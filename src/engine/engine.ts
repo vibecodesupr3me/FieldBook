@@ -5,7 +5,7 @@ import { GraphicsProblem, makeProgram, makeTarget, makeTexture, type Rect } from
 import { paints } from './paints';
 import { absorbAndScatter, toLinear } from './pigment';
 import * as shaders from './shaders';
-import { areaOf, piecesIn, scaled } from './pieces';
+import { areaOf, piecesIn, pieceSize, placedOn, scaled, type Size } from './pieces';
 import { Snapshots, type Snapshot } from './snapshots';
 import { Timeline } from './timeline';
 import { secondsDamp, secondsPerWater, WetTiles } from './wetTiles';
@@ -32,6 +32,8 @@ const tile = 32; // cells; wet areas are tracked in squares of this size
 const block = 128; // cells; dry paint is made permanent one block at a time
 const paperPeriod = 512; // units before the paper texture repeats
 const paperPixels = 1024;
+/** Where the middle of every page lies in the paper's pattern: as on the first sheets, 951 x 678. */
+const middleOfPattern = { x: 475.5, y: 339 };
 const finishedDetail = 3; // pixels per unit of the finished picture; the Duo shows about 2.8
 const slots = 12;
 const rimEdge = 50; // how much faster the rim dries when the edge is at its strongest
@@ -42,7 +44,7 @@ const mostSteps = 2;
 const piecesAtOnce = 4;
 /**
  * Room for undo, in pieces of the finished picture: 189 MB. A moment of a page that is wet all
- * over takes up to 129 of them, and the finished picture under it up to 165 more.
+ * over takes up to 175 of them, and the finished picture under it up to 225 more.
  */
 const mostPlaces = 640;
 /** Milliseconds to leave the graphics chip alone when the app is back in front. */
@@ -155,6 +157,7 @@ export function createEngine({
   let page = { width: 0, height: 0, paper: 'cold' as PaperKind };
   let columns = 0;
   let rows = 0;
+  let origin = { x: 0, y: 0 }; // where the paper's pattern starts, in whole cells
   let across = 0; // tiles
   let down = 0;
   let current = 0; // which of the two sets holds the latest state
@@ -348,6 +351,7 @@ export function createEngine({
     gl.uniform1f(program.at('seed'), seed);
     gl.uniform1f(program.at('soft'), lifting ? 1 : 0);
     gl.uniform1f(program.at('ragged'), clearWater ? 1 : 0);
+    gl.uniform2f(program.at('origin'), origin.x, origin.y);
     gl.bindVertexArray(brushShape);
     gl.bindBuffer(gl.ARRAY_BUFFER, brushBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, numbers, gl.STREAM_DRAW);
@@ -378,6 +382,7 @@ export function createEngine({
       gl.uniform1f(program.at('soak'), soak);
       gl.uniform1ui(program.at('stepNumber'), steps);
       gl.uniform1i(program.at('lifting'), lifting ? 1 : 0);
+      gl.uniform2i(program.at('origin'), origin.x, origin.y);
       drawRects(rects);
     });
   }
@@ -465,6 +470,7 @@ export function createEngine({
     gl.uniform1f(finish.at('detail'), finishedDetail);
     gl.uniform1f(finish.at('cell'), cell);
     gl.uniform1f(finish.at('period'), paperPeriod);
+    gl.uniform2f(finish.at('origin'), origin.x * cell, origin.y * cell);
     drawRects(pieces.map((piece) => shared(scaled(areaOf(piece, columns, rows), size), pixels)));
 
     const cleared = pieces.flatMap((piece) => {
@@ -636,12 +642,12 @@ export function createEngine({
 
   // --- Putting a painting back ---
 
-  function putPiece({ layer, index, parts }: Piece) {
+  /** The painting may be from a smaller sheet, of the size `from`. */
+  function putPiece({ layer, index, parts }: Piece, from: Size) {
     const wet = layer === 'wet';
-    const { x, y, width, height } = scaled(
-      areaOf(index, columns, rows),
-      wet ? 1 : cell * finishedDetail,
-    );
+    const { x, y } = areaOf(placedOn(from, { columns, rows }, pieceSize)(index), columns, rows);
+    const by = wet ? 1 : cell * finishedDetail;
+    const { width, height } = scaled(areaOf(index, from.columns, from.rows), by);
     // Both sets, as after any step.
     const targets = wet ? g.sets.map((set) => set.textures) : [[g.finished.texture]];
     for (const list of targets) {
@@ -649,30 +655,31 @@ export function createEngine({
         if (!part) return; // nothing there, as on an empty page
         const type = part instanceof Uint16Array ? gl.HALF_FLOAT : gl.FLOAT;
         gl.bindTexture(gl.TEXTURE_2D, list[i]!);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, width, height, gl.RGBA, type, part);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, x * by, y * by, width, height, gl.RGBA, type, part);
       });
     }
   }
 
-  function takeOver(state: EngineState) {
+  function takeOver(state: EngineState, from: Size = { columns, rows }) {
     if (state.format > 2) throw new Error('This painting needs a newer version of Field Book.');
     ({ steps, strokes: seed, moments = 0, dryingSpeed, soak, lifting, clearWater } = state);
     Object.assign(tuning, state.tuning);
     mixture = state.mixture.slice();
     state.paintUsed.forEach((used, i) => (paintUsed[i] = used));
-    toFinish = [...state.toFinish];
-    tiles.restore(state.tiles);
+    toFinish = state.toFinish.map(placedOn(from, { columns, rows }, block));
+    tiles.restore(state.tiles, placedOn(from, { columns, rows }, tile));
   }
 
   /** Stops after each frame's worth. Gives the number of steps painted again. */
-  function* putBack({ pieces, actions }: SavedPainting): Generator<void, number> {
+  function* putBack({ pieces, actions }: SavedPainting, from: Size): Generator<void, number> {
     for (let i = 0; i < pieces.length; i += piecesAtOnce) {
-      pieces.slice(i, i + piecesAtOnce).forEach(putPiece);
+      for (const piece of pieces.slice(i, i + piecesAtOnce)) putPiece(piece, from);
       handOver('put back');
       yield;
     }
+    const place = placedOn(from, { columns, rows }, pieceSize);
     for (const { layer, index, version } of pieces) {
-      if (layer === 'dry') snapshots.known(index, version);
+      if (layer === 'dry') snapshots.known(place(index), version);
     }
     return yield* paintAgain(actions, actions.at(-1)?.step ?? steps);
   }
@@ -750,6 +757,7 @@ export function createEngine({
     gl.uniform2f(program.at('pageSize'), page.width, page.height);
     gl.uniform1f(program.at('scale'), scale);
     gl.uniform1f(program.at('period'), paperPeriod);
+    gl.uniform2f(program.at('origin'), origin.x * cell, origin.y * cell);
     gl.uniform3fv(program.at('desk'), deskColor);
     gl.uniform1f(program.at('relief'), 0.135 * tuning.relief);
     gl.uniform1f(program.at('wetShows'), tuning.wetShows);
@@ -893,6 +901,7 @@ export function createEngine({
       gl.uniform2f(blank.at('size'), columns, rows);
       gl.uniform1f(blank.at('period'), paperPeriod);
       gl.uniform1f(blank.at('cell'), cell);
+      gl.uniform2f(blank.at('origin'), origin.x * cell, origin.y * cell);
       drawRects(rects);
     }
   }
@@ -1061,6 +1070,10 @@ export function createEngine({
       page = { width, height, paper };
       columns = Math.ceil(width / cell);
       rows = Math.ceil(height / cell);
+      origin = {
+        x: Math.round((width / 2 - middleOfPattern.x) / cell),
+        y: Math.round((height / 2 - middleOfPattern.y) / cell),
+      };
       across = Math.ceil(columns / tile);
       down = Math.ceil(rows / tile);
       g = setUp(gl, columns, rows);
@@ -1097,8 +1110,9 @@ export function createEngine({
     },
 
     load(saved) {
-      if (saved.state) takeOver(saved.state);
-      loading = putBack(saved);
+      const from = { columns: Math.ceil(saved.size.width / cell), rows: Math.ceil(saved.size.height / cell) };
+      if (saved.state) takeOver(saved.state, from);
+      loading = putBack(saved, from);
       const over = new Promise<number>((resolve, reject) => (whenLoaded = { resolve, reject }));
       if (!resting) draw(null);
       if (auto) schedule();

@@ -90,6 +90,91 @@ describe('the engine in a browser', () => {
     await Promise.all([...pages, third].map((page) => page.close()));
   });
 
+  it('paints the same on a larger sheet, with the same paper under it', async () => {
+    const page = await openEngine();
+    const result = await page.evaluate(async () => {
+      const paintOn = async (height: number) => {
+        const canvas = document.createElement('canvas');
+        const engine = window.engineModule.createEngine({ auto: false });
+        await engine.start(canvas, { width: 160, height, paper: 'rough' });
+        engine.resize(160, 128, 2);
+        const pixels = () => {
+          const copy = document.createElement('canvas');
+          [copy.width, copy.height] = [canvas.width, canvas.height];
+          const context = copy.getContext('2d')!;
+          context.drawImage(canvas, 0, 0);
+          return context.getImageData(0, 0, copy.width, copy.height).data;
+        };
+        const looks: Uint8ClampedArray[] = [pixels()];
+        for (const [paintId, y, speed] of [['teal', -14, 200], ['rose', 8, 200], ['', 0, 200], ['indigo', 12, 1500]] as const) {
+          const at = (x: number) => ({ x, y: y - x / 8, tilt: 0.6, azimuth: 0, speed, time: 0 });
+          const mix = paintId ? [{ paintId, amount: 1 }] : [];
+          engine.beginStroke({ tool: paintId ? 'brush' : 'water', size: 36, mix, water: 0.8, load: 0.6 }, at(-50));
+          engine.addSamples([at(0), at(50)]);
+          engine.endStroke();
+          engine.advance(40);
+          looks.push(pixels());
+          if (paintId !== 'rose') continue;
+          engine.dryNow();
+          engine.advance(70);
+          looks.push(pixels());
+        }
+        engine.stop();
+        return looks;
+      };
+      const [small, large] = [await paintOn(128), await paintOn(384)];
+      return small.map((look, i) => {
+        let [most, many] = [0, 0];
+        look.forEach((value, k) => {
+          const by = Math.abs(value - large[i]![k]!);
+          most = Math.max(most, by);
+          if (by > 0) many += 1;
+        });
+        return { most, many };
+      });
+    });
+    // Not to the last bit: the brush's place is rounded a little differently.
+    for (const { most, many } of result) {
+      expect(most, JSON.stringify(result)).toBeLessThanOrEqual(3);
+      expect(many, JSON.stringify(result)).toBeLessThan(400);
+    }
+    await page.close();
+  });
+
+  it('draws only the wet parts anew, and leaves nothing old beside them, also zoomed and moved', async () => {
+    const page = await openEngine();
+    const same = await page.evaluate(async () => {
+      const canvas = document.createElement('canvas');
+      const engine = window.engineModule.createEngine();
+      await engine.start(canvas, { width: 160, height: 384, paper: 'cold' });
+      const view = { x: 13, y: 110, zoom: 2.3 };
+      engine.setView(view);
+      engine.resize(160, 128, 1);
+      engine.setDryingSpeed(40);
+      const at = (x: number) => ({ x, y: 110 + x / 5, tilt: 0.6, azimuth: 0, speed: 200, time: 0 });
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      for (let i = 0; i < 5; i += 1) await frame();
+      const blank = canvas.toDataURL();
+      engine.beginStroke({ tool: 'brush', size: 30, mix: [{ paintId: 'teal', amount: 1 }], water: 0.7, load: 0.6 }, at(-20));
+      engine.addSamples([at(30)]);
+      engine.endStroke();
+      do await frame();
+      while (engine.wetness().anyWet);
+      let picture = '';
+      for (let calm = 0; calm < 40; calm += 1) {
+        await frame();
+        const now = canvas.toDataURL();
+        if (now !== picture) calm = 0;
+        picture = now;
+      }
+      engine.setView(view); // draws all of it
+      for (let i = 0; i < 5; i += 1) await frame();
+      return { all: canvas.toDataURL() === picture, painted: picture !== blank };
+    });
+    expect(same).toEqual({ all: true, painted: true });
+    await page.close();
+  });
+
   it('dries completely, keeps the picture and leaves nothing on the wet layer', async () => {
     const page = await openEngine();
     const result = await page.evaluate((paint) => {
