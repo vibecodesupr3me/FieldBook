@@ -124,4 +124,57 @@ describe('the engine in a browser', () => {
     expect(result.amounts).toMatchObject({ water: 0, paint: 0, valid: true });
     await page.close();
   }, 60_000);
+
+  it('dries at once when told to, and lifting takes paint off dry paper', async () => {
+    const page = await openEngine();
+    const result = await page.evaluate(async () => {
+      const { engine } = window;
+      const brightness = async () => {
+        const image = new Image();
+        image.src = window.picture();
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        const context = canvas.getContext('2d')!;
+        context.drawImage(image, 0, 0);
+        const [r, g, b] = context.getImageData(80, 64, 1, 1).data;
+        return r! + g! + b!;
+      };
+      const paper = await brightness();
+      window.stroke('indigo', [-40, 0], [40, 0]);
+      engine.dryNow();
+      engine.advance(70);
+      const wet = engine.wetness().anyWet;
+      const painted = await brightness();
+      const at = (y: number) => ({ x: 0, y, tilt: 1, azimuth: 0, speed: 200, time: 0 });
+      engine.beginStroke({ tool: 'lift', size: 40, mix: [], water: 0, load: 0 }, at(-20));
+      engine.addSamples([at(20)]);
+      engine.advance(1);
+      engine.endStroke();
+      const lifted = await brightness();
+      const { valid } = engine.inspect();
+      return { paper, wet, painted, lifted, valid };
+    });
+    expect(result.wet).toBe(false);
+    expect(result.valid).toBe(true);
+    expect(result.painted).toBeLessThan(result.paper - 200);
+    expect(result.lifted).toBeGreaterThan(result.painted + 80);
+    expect(result.lifted).toBeLessThan(result.paper);
+    await page.close();
+  }, 60_000);
+
+  it('shows the wet map without touching the painting', async () => {
+    const page = await openEngine();
+    const same = await page.evaluate(() => {
+      window.stroke('teal', [-40, 0], [40, 0]);
+      const before = window.picture();
+      window.engine.showWetMap(true);
+      window.engine.advance(0);
+      const map = window.picture();
+      window.engine.showWetMap(false);
+      window.engine.advance(0);
+      return { differs: map !== before, back: window.picture() === before };
+    });
+    expect(same).toEqual({ differs: true, back: true });
+    await page.close();
+  }, 60_000);
 });

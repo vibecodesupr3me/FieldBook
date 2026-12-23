@@ -1,3 +1,4 @@
+import type { PaperKind } from '../../engine';
 import type { ScreenInfo } from '../../platform';
 import type { FrameSummary } from './frameMeter';
 import type { SpeedResult } from './speedTest';
@@ -8,6 +9,7 @@ export interface Settings {
   load: number;
   drying: number;
   edge: number;
+  grain: number;
   tiltWidth: number;
   drySpeed: number;
 }
@@ -29,6 +31,7 @@ export const sliders: readonly Slider[] = [
   { key: 'load', label: 'Paint', min: 5, max: 100, start: 55, show: percent },
   { key: 'drying', label: 'A wash dries in', min: 10, max: 180, start: 60, show: (v) => `${v} s` },
   { key: 'edge', label: 'Dark edges', min: 0, max: 100, start: 50, show: percent },
+  { key: 'grain', label: 'Paper shows in the paint', min: 0, max: 250, start: 100, show: percent },
   { key: 'tiltWidth', label: 'Tilt widens the brush', min: 0, max: 100, start: 100, show: percent },
   { key: 'drySpeed', label: 'Goes dry above this speed', min: 300, max: 3000, start: 1100, show: String },
 ];
@@ -46,16 +49,18 @@ export function buildLabReport(
   device: string,
   screen: ScreenInfo,
   settings: Settings,
+  paper: PaperKind,
   painting: FrameSummary | null,
   speed: SpeedResult | null,
 ): string {
   return [
-    'FIELD BOOK PAINT LAB, ROUND 1',
+    'FIELD BOOK PAINT LAB, ROUND 2',
     `Device: ${device}`,
     `Usable size: ${screen.viewport.width} x ${screen.viewport.height}, pixel ratio ${screen.pixelRatio}`,
     `While painting: ${frames(painting)}`,
     `Whole page wet: ${frames(speed?.wholePageWet ?? null)}`,
-    `Work: ${speed ? `water ${speed.timing.step.toFixed(1)} ms a step, drawing ${speed.timing.draw.toFixed(1)} ms` : 'not measured'}`,
+    `Four times the water work: ${frames(speed?.fourTimes ?? null)}`,
+    `Paper: ${paper}`,
     ...sliders.map(({ key, label, show }) => `${label}: ${show(settings[key])}`),
   ].join('\n');
 }

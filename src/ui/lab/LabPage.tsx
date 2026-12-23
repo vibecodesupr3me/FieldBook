@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { createEngine, paints, type BrushState, type WatercolorEngine } from '../../engine';
+import {
+  createEngine,
+  paints,
+  type BrushState,
+  type PaperKind,
+  type Tool,
+  type WatercolorEngine,
+} from '../../engine';
 import { platform } from '../../platform';
+import { demos, makeHand, type Demo } from './demos';
 import { FrameMeter } from './frameMeter';
 import { connectInput } from './paintInput';
 import { buildLabReport, sliders, startSettings } from './settings';
@@ -9,8 +17,17 @@ import { runSpeedTest, type SpeedResult } from './speedTest';
 // As large as the open phone and as tall as the closed one, so folding only
 // shows more or less of the same sheet.
 const page = { width: 951, height: 678 };
-const firstPaints = ['violet', 'coral', 'yellow', 'indigo', 'teal', 'cerulean'];
-const tray = paints.filter(({ id }) => firstPaints.includes(id));
+const tools: [Tool, string][] = [
+  ['brush', 'Brush'],
+  ['water', 'Water'],
+  ['lift', 'Lift'],
+  ['spatter', 'Spatter'],
+];
+const papers: [PaperKind, string][] = [
+  ['smooth', 'Smooth'],
+  ['cold', 'Cold'],
+  ['rough', 'Rough'],
+];
 const swatches = import.meta.glob<string>('../../../design/assets/swatch-*.webp', {
   eager: true,
   import: 'default',
@@ -24,20 +41,24 @@ export function LabPage() {
   const engineRef = useRef<WatercolorEngine | null>(null);
   const [settings, setSettings] = useState(startSettings);
   const [paintId, setPaintId] = useState('teal');
-  const [water, setWater] = useState(false);
-  const [open, setOpen] = useState(false);
+  const [tool, setTool] = useState<Tool>('brush');
+  const [paper, setPaper] = useState<PaperKind>('cold');
+  const [wetMap, setWetMap] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  const [more, setMore] = useState(false);
   const [message, setMessage] = useState(hint);
   const [problem, setProblem] = useState('');
-  const [testing, setTesting] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('Dry');
   const [speed, setSpeed] = useState<SpeedResult | null>(null);
   const meter = useRef(new FrameMeter());
 
-  const brush = useRef<BrushState>(null!);
-  brush.current = {
-    tool: water ? 'water' : 'brush',
+  const usesPaint = tool === 'brush' || tool === 'spatter';
+  const brush = useRef<BrushState | null>(null);
+  brush.current = busy ? null : {
+    tool,
     size: settings.size,
-    mix: water ? [] : [{ paintId, amount: 1 }],
+    mix: usesPaint ? [{ paintId, amount: 1 }] : [],
     water: settings.water / 100,
     load: settings.load / 100,
   };
@@ -91,22 +112,49 @@ export function LabPage() {
     engine?.setDryingSpeed(60 / settings.drying);
     engine?.setTuning({
       edge: settings.edge / 100,
+      grain: settings.grain / 100,
       tiltWidth: settings.tiltWidth / 100,
       drySpeed: settings.drySpeed,
     });
   }, [settings]);
 
+  const newSheet = (kind: PaperKind) => {
+    engineRef.current?.clear(kind);
+    setPaper(kind);
+  };
+
+  const toggleWetMap = (on: boolean) => {
+    engineRef.current?.showWetMap(on);
+    setWetMap(on);
+  };
+
   const test = async () => {
     const engine = engineRef.current;
     if (!engine) return;
-    setTesting(true);
-    setMessage('Testing. Leave it alone for five seconds.');
+    setBusy(true);
+    toggleWetMap(false);
+    setMessage('Testing. Leave it alone for seven seconds.');
     const result = await runSpeedTest(engine, page);
     setSpeed(result);
-    setTesting(false);
+    setBusy(false);
     setMessage(
       `Whole page wet: ${result.wholePageWet?.perSecond ?? 0} frames a second. Now paint a little, then copy the results.`,
     );
+  };
+
+  const show = async (demo: Demo) => {
+    const engine = engineRef.current;
+    const canvas = canvasRef.current;
+    if (!engine || !canvas) return;
+    setBusy(true);
+    setMore(false);
+    setMessage(`${demo.name}. ${demo.look}`);
+    engine.clear();
+    // Beside the panel on the open phone, above it on the closed one.
+    const wide = canvas.clientWidth >= 560;
+    const middle = wide ? { x: canvas.clientWidth / 4 - 30, y: 0 } : { x: -40, y: -canvas.clientHeight / 2 + 150 };
+    await demo.run(makeHand(engine, middle));
+    setBusy(false);
   };
 
   const copy = async () => {
@@ -114,6 +162,7 @@ export function LabPage() {
       platform.describe(),
       platform.screen(),
       settings,
+      paper,
       meter.current.summary(),
       speed,
     );
@@ -129,70 +178,115 @@ export function LabPage() {
           {problem}
         </p>
       )}
-      <section className="lab-panel" inert={testing}>
-        {open && (
-          <div className="lab-settings">
-            <div className="lab-actions">
-              <button className="pill" onClick={test}>
-                Speed test
-              </button>
-              <button className="pill" onClick={copy}>
-                Copy results
-              </button>
-              <a className="pill" href={import.meta.env.BASE_URL}>
-                Home
-              </a>
+      {hidden ? (
+        <button className="pill lab-show" onClick={() => setHidden(false)}>
+          Tools
+        </button>
+      ) : (
+        <section className="lab-panel" inert={busy}>
+          {more && (
+            <div className="lab-settings">
+              <h2>See the seven behaviors</h2>
+              <p>Each one starts a new sheet and shows drying sped up.</p>
+              <div className="lab-actions two">
+                {demos.map((demo) => (
+                  <button key={demo.name} className="pill" onClick={() => show(demo)}>
+                    {demo.name}
+                  </button>
+                ))}
+              </div>
+              <h2>New sheet of paper</h2>
+              <div className="lab-actions">
+                {papers.map(([kind, name]) => (
+                  <button
+                    key={kind}
+                    className="pill"
+                    aria-pressed={paper === kind}
+                    onClick={() => newSheet(kind)}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+              <h2>Sliders</h2>
+              {sliders.map(({ key, label, min, max, show: text }) => (
+                <label key={key}>
+                  <span className="lab-label">
+                    {label}
+                    <b>{text(settings[key])}</b>
+                  </span>
+                  <input
+                    type="range"
+                    min={min}
+                    max={max}
+                    value={settings[key]}
+                    onChange={(event) =>
+                      setSettings({ ...settings, [key]: Number(event.target.value) })
+                    }
+                  />
+                </label>
+              ))}
+              <h2>Speed</h2>
+              <p>The speed test clears the page.</p>
+              <div className="lab-actions">
+                <button className="pill" onClick={test}>
+                  Speed test
+                </button>
+                <button className="pill" onClick={copy}>
+                  Copy results
+                </button>
+                <a className="pill" href={import.meta.env.BASE_URL}>
+                  Home
+                </a>
+              </div>
             </div>
-            <p>The speed test clears the page.</p>
-            {sliders.map(({ key, label, min, max, show }) => (
-              <label key={key}>
-                <span className="lab-label">
-                  {label}
-                  <b>{show(settings[key])}</b>
-                </span>
-                <input
-                  type="range"
-                  min={min}
-                  max={max}
-                  value={settings[key]}
-                  onChange={(event) =>
-                    setSettings({ ...settings, [key]: Number(event.target.value) })
-                  }
-                />
-              </label>
+          )}
+          <p role="status">{message}</p>
+          <div className="lab-actions four">
+            {tools.map(([kind, name]) => (
+              <button
+                key={kind}
+                className="pill"
+                aria-pressed={tool === kind}
+                onClick={() => setTool(kind)}
+              >
+                {name}
+              </button>
             ))}
           </div>
-        )}
-        <p role="status">{message}</p>
-        <div className="lab-tray">
-          {tray.map(({ id, name }) => (
-            <button
-              key={id}
-              className="lab-paint"
-              aria-label={name}
-              aria-pressed={!water && paintId === id}
-              onClick={() => {
-                setPaintId(id);
-                setWater(false);
-              }}
-            >
-              <img src={swatch(id)} alt="" />
+          <div className="lab-tray">
+            {paints.map(({ id, name }) => (
+              <button
+                key={id}
+                className="lab-paint"
+                aria-label={name}
+                aria-pressed={usesPaint && paintId === id}
+                onClick={() => {
+                  setPaintId(id);
+                  if (!usesPaint) setTool('brush');
+                }}
+              >
+                <img src={swatch(id)} alt="" />
+              </button>
+            ))}
+          </div>
+          <div className="lab-actions four">
+            <button className="pill" onClick={() => engineRef.current?.dryNow()}>
+              Dry it
             </button>
-          ))}
-        </div>
-        <div className="lab-actions">
-          <button className="pill lab-water" aria-pressed={water} onClick={() => setWater(!water)}>
-            Water
-          </button>
-          <button className="pill" onClick={() => engineRef.current?.clear()}>
-            New sheet
-          </button>
-          <button className="pill" aria-expanded={open} onClick={() => setOpen(!open)}>
-            {open ? 'Hide' : 'Sliders'}
-          </button>
-        </div>
-        <p className="lab-status">{status}</p>
-      </section>
+            <button className="pill" aria-pressed={wetMap} onClick={() => toggleWetMap(!wetMap)}>
+              Wet map
+            </button>
+            <button className="pill" aria-expanded={more} onClick={() => setMore(!more)}>
+              {more ? 'Less' : 'More'}
+            </button>
+            <button className="pill" onClick={() => setHidden(true)}>
+              Hide
+            </button>
+          </div>
+          <p className="lab-status">{status}</p>
+        </section>
+      )}
     </main>
   );
 }

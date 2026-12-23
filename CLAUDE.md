@@ -35,10 +35,10 @@ New to coding. Explain decisions in plain language. Say exactly what to click or
 
 Update this section and the current phase at the end of every phase.
 
-**Current phase: 1 (the watercolor engine), in three rounds. Round 1 is built and waits for the owner's test on the Duo.**
+**Current phase: 1 (the watercolor engine), in three rounds. Round 1 passed on the Duo (60 frames a second, "feels great", texture to refine). Round 2 is built and waits for the owner's test.**
 
 - Round 1, speed and feel: `/lab` with paper, six paints, Brush, Water, drying, sliders and a speed test.
-- Round 2, real watercolor: all twelve paints, three papers, Lift, Spatter, seven named demos, wet map, "Dry it now".
+- Round 2, real watercolor: all twelve paints, three papers, Lift, Spatter, seven named demos, wet map, "Dry it", and finer grain, smoother edges and stronger pools of color to match `design/assets/`.
 - Round 3, never lose anything: undo, save and load, export, recording, growing the page, pan and zoom, recovery when graphics memory is lost.
 
 - Done: project setup, publishing, `/check`, and the first run on the Duo. Results are in `docs/BRIEF.md` under "Measured on the Duo".
@@ -48,7 +48,7 @@ Decisions:
 
 - The code and the website are public.
 - A finger paints until the app first senses a Pencil, then it stops.
-- The engine keeps spare paint slots for paints swapped out while still wet.
+- Every one of the twelve paints has its own place in the engine, so swapping paints never touches the page.
 - A full wash dries in about 60 seconds, with a slider. Wet paint waits while the app is closed.
 - The brush refills each time the Pencil lifts.
 - No white paint: leave paper bare, or use Lift.
@@ -58,6 +58,7 @@ Decisions:
 
 Not decided. Ask the owner; the suggestions are only proposals.
 
+- Phase 1: is the grid fine enough? Seen very close, edges show small steps. The round 2 speed test ("four times the water work") tells whether the Duo has room for a finer one.
 - Phase 2: the closed page (678 tall) is slightly taller than the open screen (669). Suggested: add paper at the sides, keep the full height, pan to reach the last 9.
 - Phase 2: the clock and battery strip takes the right 84 units, where the designs put buttons (such as undo on 06 and 07, and the icons on 01). Closed screens have 382 units of width, not 466. Suggested: move the buttons left and let the paper run under the strip.
 - Phase 2: screens 08 and 15 have no closed layout, and Home (01) has no open one. Suggested: propose them for approval.

@@ -3,7 +3,7 @@ import { BrushStroke } from '../src/engine/brush';
 import type { BrushState, PenSample } from '../src/engine/types';
 import { SampleMaker, tiltFrom } from '../src/ui/lab/samples';
 
-const tuning = { edge: 0.5, tiltWidth: 1, drySpeed: 1000 };
+const tuning = { edge: 0.5, grain: 1, tiltWidth: 1, drySpeed: 1000 };
 const brush: BrushState = {
   tool: 'brush',
   size: 60,
@@ -14,7 +14,7 @@ const brush: BrushState = {
 const at = (x: number, more: Partial<PenSample> = {}): PenSample => ({
   x, y: 0, tilt: 0.5, azimuth: 0, speed: 100, time: 0, ...more,
 });
-const first = (sample: PenSample, state = brush) => new BrushStroke(state, tuning).add(sample)![1];
+const first = (sample: PenSample, state = brush) => new BrushStroke(state, tuning).add(sample)[0]![1];
 
 describe('the brush', () => {
   it('is a fine line upright and a wide wash leaning over', () => {
@@ -29,8 +29,8 @@ describe('the brush', () => {
 
   it('runs out of paint and water along the way', () => {
     const stroke = new BrushStroke(brush, tuning);
-    const start = stroke.add(at(0))![1];
-    const end = stroke.add(at(3000))![1];
+    const start = stroke.add(at(0))[0]![1];
+    const end = stroke.add(at(3000))[0]![1];
     expect(end.paint).toBeLessThan(start.paint);
     expect(end.water).toBeLessThan(start.water);
   });
@@ -39,7 +39,20 @@ describe('the brush', () => {
     expect(first(at(0), { ...brush, tool: 'water', mix: [] }).paint).toBe(0);
     const stroke = new BrushStroke(brush, tuning);
     stroke.add(at(0));
-    expect(stroke.add(at(0.1))).toBeNull();
+    expect(stroke.add(at(0.1))).toEqual([]);
+  });
+});
+
+describe('spatter', () => {
+  it('lands around the Pencil, and in the same places for the same stroke', () => {
+    const drops = (seed: number) => {
+      const stroke = new BrushStroke({ ...brush, tool: 'spatter' }, tuning, seed);
+      return [0, 50, 100].flatMap((x) => stroke.add(at(x)));
+    };
+    expect(drops(3)).toEqual(drops(3));
+    expect(drops(3)).not.toEqual(drops(4));
+    expect(drops(3).length).toBeGreaterThan(10);
+    for (const [drop] of drops(3)) expect(Math.abs(drop.y)).toBeLessThanOrEqual(brush.size);
   });
 });
 

@@ -8,7 +8,6 @@ import type {
   EngineOptions,
   PaperKind,
   PenSample,
-  Timing,
   Tuning,
   WatercolorEngine,
   WetSummary,
@@ -29,11 +28,11 @@ const secondsPerWater = 40;
 const secondsDamp = 14;
 
 const paperWeights: Record<PaperKind, [number, number, number, number]> = {
-  smooth: [0.3, 0.4, 0.5, 1.4],
-  cold: [0.8, 0.8, 0.7, 2],
-  rough: [1.3, 1, 0.5, 2.6],
+  smooth: [0.3, 0.5, 0.6, 1],
+  cold: [0.7, 1, 0.8, 1.5],
+  rough: [1.5, 1.1, 0.7, 2],
 };
-const grainStrengths: Record<PaperKind, number> = { smooth: 0.12, cold: 0.32, rough: 0.7 };
+const grainStrengths: Record<PaperKind, number> = { smooth: 0.15, cold: 0.45, rough: 0.9 };
 const paperColor = [252, 251, 248].map(toLinear);
 const deskColor = [241 / 255, 243 / 255, 244 / 255] as const;
 
@@ -87,8 +86,8 @@ function setUp(gl: WebGL2RenderingContext, columns: number, rows: number) {
     sets: [makeSet(), makeSet()] as [Set, Set],
     paper,
     paperTarget: makeTarget(gl, [paper]),
-    before: makePicture(gl.RG16F, columns, rows, gl.NEAREST),
-    now: makePicture(gl.RG16F, columns, rows, gl.NEAREST),
+    before: makePicture(gl.RG16F, columns, rows, gl.LINEAR),
+    now: makePicture(gl.RG16F, columns, rows, gl.LINEAR),
     finished: makePicture(
       half,
       Math.round(columns * cell * finishedDetail),
@@ -112,6 +111,7 @@ function setUp(gl: WebGL2RenderingContext, columns: number, rows: number) {
       summary: makeProgram(gl, vertex, shaders.summaryFragment),
       finish: makeProgram(gl, vertex, shaders.finishFragment),
       liftOff: makeProgram(gl, vertex, shaders.liftOffFragment),
+      fade: makeProgram(gl, vertex, shaders.fadeFragment),
       view: makeProgram(gl, vertex, shaders.viewFragment),
     },
   };
@@ -153,7 +153,7 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
   let rectShape: WebGLVertexArrayObject;
   let brushShape: WebGLVertexArrayObject;
 
-  const tuning: Tuning = { edge: 0.5, tiltWidth: 1, drySpeed: 1100 };
+  const tuning: Tuning = { edge: 0.5, grain: 1, tiltWidth: 1, drySpeed: 1100 };
   let dryingSpeed = 1;
   let view = { x: 0, y: 0, zoom: 1 };
   let pixelRatio = 1;
@@ -166,6 +166,10 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
   let stroke: BrushStroke | null = null;
   let mixture = new Float32Array(slots);
   let soak = 1;
+  let lifting = false;
+  let clearWater = false;
+  let dryAtOnce = false;
+  let wetMap = false;
   let seed = 0;
   let waiting: Segment[] = [];
   let strokeArea: Rect | null = null;
@@ -212,7 +216,7 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
     gl.uniformMatrix4x3fv(program.at('absorb'), false, paintValues.absorb);
     gl.uniformMatrix4x3fv(program.at('scatter'), false, paintValues.scatter);
     gl.uniform4fv(program.at('grains'), paintValues.grains);
-    gl.uniform1f(program.at('grainStrength'), grainStrengths[page.paper]);
+    gl.uniform1f(program.at('grainStrength'), grainStrengths[page.paper] * tuning.grain);
   }
 
   // --- Which parts of the page are wet ---
@@ -305,7 +309,7 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
       ];
       const load = (dab: typeof from) => [dab.water, dab.paint, dab.dry];
       numbers.set([...spot(from), ...spot(to), ...load(from), ...load(to)], i * 12);
-      const reach = Math.max(from.radius, to.radius) * 1.25 + 4;
+      const reach = Math.max(from.radius, to.radius) * 1.6 + 4;
       const area = overlap(
         {
           x: (Math.min(from.x, to.x) + middle.x - reach) / cell,
@@ -340,6 +344,8 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
     textures(program, { W: g.sets[current]!.textures[0]! });
     gl.uniform2f(program.at('size'), columns, rows);
     gl.uniform1f(program.at('seed'), seed);
+    gl.uniform1f(program.at('soft'), lifting ? 1 : 0);
+    gl.uniform1f(program.at('ragged'), clearWater ? 1 : 0);
     gl.bindVertexArray(brushShape);
     gl.bindBuffer(gl.ARRAY_BUFFER, brushBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, numbers, gl.STREAM_DRAW);
@@ -362,12 +368,14 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
       gl.uniform4fv(program.at('mixture'), mixture);
       gl.uniform4fv(program.at('grains'), paintValues.grains);
       gl.uniform4fv(program.at('stains'), paintValues.stains);
-      const pace = dryingSpeed / stepsPerSecond;
+      // Dry at once: more than any cell holds.
+      const pace = dryAtOnce ? 1000 : dryingSpeed / stepsPerSecond;
       gl.uniform1f(program.at('evaporate'), pace / secondsPerWater);
       gl.uniform1f(program.at('dampening'), pace / secondsDamp);
       gl.uniform1f(program.at('edge'), tuning.edge * 50);
       gl.uniform1f(program.at('soak'), soak);
       gl.uniform1ui(program.at('stepNumber'), steps);
+      gl.uniform1i(program.at('lifting'), lifting ? 1 : 0);
       drawRects(rects);
     });
   }
@@ -394,7 +402,7 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
     const width = Math.round(columns * cell * finishedDetail);
     const height = Math.round(rows * cell * finishedDetail);
     const size = cell * finishedDetail;
-    // A little more on each side, because smoothing and paper fibres reach that far.
+    // A little more on each side, because smoothing reaches that far.
     const pixels = overlap(
       {
         x: (area.x - 3) * size,
@@ -431,6 +439,40 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
     }
   }
 
+  /** Lifts dry paint out of the finished picture under the brush. */
+  function fadeFinished(area: Rect) {
+    const size = cell * finishedDetail;
+    const width = Math.round(columns * size);
+    const height = Math.round(rows * size);
+    const { fade } = g.programs;
+    // The copy to read from holds one block at a time.
+    for (let y = area.y; y < area.y + area.height; y += block) {
+      for (let x = area.x; x < area.x + area.width; x += block) {
+        const pixels = overlap(
+          {
+            x: x * size,
+            y: y * size,
+            width: Math.min(block, area.x + area.width - x) * size,
+            height: Math.min(block, area.y + area.height - y) * size,
+          },
+          width,
+          height,
+        );
+        if (!pixels) continue;
+        copy(g.finished.target, g.scratch.target, pixels, 0, 0);
+        into(g.finished.target, width, height);
+        fade.use();
+        textures(fade, { before: g.before.texture, now: g.now.texture, below: g.scratch.texture });
+        gl.uniform2f(fade.at('size'), width, height);
+        gl.uniform2f(fade.at('corner'), pixels.x, pixels.y);
+        gl.uniform3fv(fade.at('paperColor'), paperColor);
+        gl.uniform1f(fade.at('detail'), finishedDetail);
+        gl.uniform1f(fade.at('cell'), cell);
+        drawRects([pixels]);
+      }
+    }
+  }
+
   function takeStep() {
     if (steps % checkEvery === 0) {
       readSummary();
@@ -442,7 +484,9 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
       runWater(rects);
       current = 1 - current;
     }
+    dryAtOnce = false;
     if (strokeArea) {
+      if (lifting) fadeFinished(strokeArea);
       copy(g.now.target, g.before.target, strokeArea, strokeArea.x, strokeArea.y);
       strokeArea = null;
     }
@@ -479,6 +523,8 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
     gl.uniform1f(program.at('scale'), scale);
     gl.uniform1f(program.at('period'), paperPeriod);
     gl.uniform3fv(program.at('desk'), deskColor);
+    gl.uniform1i(program.at('wetMap'), wetMap ? 1 : 0);
+    gl.uniform1f(program.at('cell'), cell);
     const whole = { x: 0, y: 0, width, height };
     if (!rects) return drawRects([whole]);
     const parts = rects.map((r) => {
@@ -521,6 +567,19 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
   function refresh() {
     redrawAll = true;
     schedule();
+  }
+
+  function makePaper() {
+    const program = g.programs.paper;
+    into(g.paperTarget, paperPixels, paperPixels);
+    program.use();
+    gl.uniform2f(program.at('size'), 1, 1);
+    gl.uniform1f(program.at('period'), paperPeriod);
+    gl.uniform1f(program.at('pixels'), paperPixels);
+    gl.uniform4fv(program.at('weights'), paperWeights[page.paper]);
+    drawRects([{ x: 0, y: 0, width: 1, height: 1 }]);
+    gl.bindTexture(gl.TEXTURE_2D, g.paper);
+    gl.generateMipmap(gl.TEXTURE_2D);
   }
 
   function wipe() {
@@ -578,8 +637,7 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
 
   function add(samples: PenSample[]) {
     for (const sample of samples) {
-      const segment = stroke?.add(sample);
-      if (segment) waiting.push(segment);
+      if (stroke) waiting.push(...stroke.add(sample));
     }
     schedule();
   }
@@ -625,16 +683,7 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
       gl.bindBuffer(gl.ARRAY_BUFFER, brushBuffer);
       for (let i = 0; i < 4; i += 1) attribute(i, 3, 12, i * 3);
 
-      const program = g.programs.paper;
-      into(g.paperTarget, paperPixels, paperPixels);
-      program.use();
-      gl.uniform2f(program.at('size'), 1, 1);
-      gl.uniform1f(program.at('period'), paperPeriod);
-      gl.uniform1f(program.at('pixels'), paperPixels);
-      gl.uniform4fv(program.at('weights'), paperWeights[paper]);
-      drawRects([{ x: 0, y: 0, width: 1, height: 1 }]);
-      gl.bindTexture(gl.TEXTURE_2D, g.paper);
-      gl.generateMipmap(gl.TEXTURE_2D);
+      makePaper();
       wipe();
       running = true;
       refresh();
@@ -668,8 +717,10 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
         const slot = paints.findIndex(({ id }) => id === paintId);
         if (slot >= 0 && total > 0) mixture[slot]! += amount / total;
       }
-      soak = brush.tool === 'water' ? 1 : 0.35;
-      stroke = new BrushStroke(brush, { ...tuning });
+      lifting = brush.tool === 'lift';
+      clearWater = brush.tool === 'water';
+      soak = clearWater ? 1 : 0.35;
+      stroke = new BrushStroke(brush, { ...tuning }, seed);
       add([first]);
     },
     addSamples: add,
@@ -682,6 +733,7 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
     },
     setTuning(next) {
       Object.assign(tuning, next);
+      refresh();
     },
 
     wetness(): WetSummary {
@@ -691,8 +743,23 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
       return { anyWet, secondsUntilDry: longest / dryingSpeed };
     },
 
-    clear() {
+    dryNow() {
       if (!running) return;
+      dryAtOnce = true;
+      takeStep();
+      refresh();
+    },
+    showWetMap(on) {
+      wetMap = on;
+      refresh();
+    },
+
+    clear(paper) {
+      if (!running) return;
+      if (paper && paper !== page.paper) {
+        page.paper = paper;
+        makePaper();
+      }
       wipe();
       refresh();
     },
@@ -701,28 +768,6 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
       if (!running) return;
       for (let i = 0; i < count; i += 1) takeStep();
       draw(null);
-    },
-
-    measure(): Timing {
-      const wait = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, new Float32Array(4));
-      const time = (count: number, work: () => void, settle: () => void) => {
-        work();
-        settle();
-        const start = performance.now();
-        for (let i = 0; i < count; i += 1) work();
-        settle();
-        return (performance.now() - start) / count;
-      };
-      const rects = wetRects();
-      // The result is not kept, so measuring does not move the paint.
-      return {
-        step: time(20, () => runWater(rects), wait),
-        draw: time(
-          10,
-          () => draw(null),
-          () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)),
-        ),
-      };
     },
 
     inspect(): Amounts {
