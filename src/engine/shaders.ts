@@ -284,7 +284,11 @@ export function stepFragment(first: number, end: number): string {
 }
 
 /** For each tile: most water, most dampness, driest finished paint, time left. */
-export const summaryFragment = `${head}
+/**
+ * Plain bytes, the simplest thing a phone can read back: is there water, is it
+ * damp, is there dry paint to finish, and the seconds until dry, rounded up.
+ */
+export const summaryFragment = (bytes: boolean) => `${head}
 uniform sampler2D W, D0, D1, D2;
 uniform int tile;
 uniform vec2 pace;   // seconds for one unit of water, and for damp paper
@@ -300,7 +304,7 @@ void main() {
     if (w.y <= 0.0) finished = dot(texelFetch(D0, c, 0) + texelFetch(D1, c, 0) + texelFetch(D2, c, 0), vec4(1.0));
     most = max(most, vec4(w.x, max(w.y, w.z), finished, w.x * pace.x + w.y * pace.y));
   }
-  result = most;
+  result = ${bytes ? 'vec4(vec3(greaterThan(most.xyz, vec3(0.0))), min(ceil(most.w), 255.0) / 255.0)' : 'most'};
 }`;
 
 /** Adds dry paint in one block to the finished picture. */

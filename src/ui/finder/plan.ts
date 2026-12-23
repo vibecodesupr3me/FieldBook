@@ -1,21 +1,33 @@
 // The crash finder makes the first stroke on a new sheet again and again, and
 // remembers the count across crashes.
-import { settleTime } from '../../engine';
+import type { Trial } from '../../engine';
+
+type Results = Progress['results'];
 
 export interface Version {
   name: string;
-  /** How long the engine leaves the graphics alone on a new sheet, in milliseconds. */
-  settle: number;
+  trial?: Trial;
+  /** A quarter of the sheet, so about a quarter of the memory. */
+  small?: true;
   tries: number;
+  /** Some parts only say something after a certain result. */
+  needs?: (results: Results) => boolean;
 }
 
-/** Milliseconds between a new sheet and its first stroke: those that crashed. */
+/** Milliseconds between a new sheet and its first stroke: those that crashed most. */
 export const pauses = [200, 400] as const;
 
+const crashed = (part: number) => (results: Results) => results[part]!.crash !== null;
+const held = (part: number) => (results: Results) => results[part]!.crash === null;
+
+// Without rest the old engine lost 8 of 18, so 20 good ones are not luck.
 export const plan: readonly Version[] = [
-  { name: 'The fix', settle: settleTime, tries: 40 },
-  { name: 'Shorter wait', settle: 1200, tries: 40 },
-  { name: 'No wait, as before', settle: 0, tries: 20 },
+  { name: 'New measuring', tries: 40 },
+  { name: 'Old measuring', trial: 'oldMeasuring', tries: 20, needs: held(0) },
+  { name: 'Without measuring', trial: 'noMeasuring', tries: 20, needs: crashed(0) },
+  { name: 'Water without brush', trial: 'noBrush', tries: 20, needs: crashed(2) },
+  { name: 'Brush without water', trial: 'noWater', tries: 20, needs: crashed(2) },
+  { name: 'Small sheet', small: true, tries: 20, needs: crashed(2) },
 ];
 
 export interface Progress {
@@ -55,21 +67,23 @@ export function record(progress: Progress, crash: string | null): Progress {
     return crash === null ? { ...result, good: result.good + 1 } : { ...result, crash };
   });
   const done = crash !== null || results[at]!.good >= plan[at]!.tries;
-  const next = at + (done ? 1 : 0);
-  return { running: next < plan.length, at: next, results };
+  if (!done) return { running: true, at, results };
+  const next = plan.findIndex(({ needs }, i) => i > at && (!needs || needs(results)));
+  return { running: next >= 0, at: next < 0 ? plan.length : next, results };
 }
 
 /** `found` says whether results from before were there when the page opened. */
 export function report(progress: Progress, device: string, found: boolean): string {
   return [
-    'FIELD BOOK CRASH FINDER 4',
+    'FIELD BOOK CRASH FINDER 5',
     `Device: ${device}`,
     `Earlier results when opened: ${found ? 'found' : 'none'}`,
     ...plan.map(({ name, tries }, i) => {
       const { good, crash } = progress.results[i]!;
       if (crash !== null) return `${name}: CRASHED on try ${good + 1} (${crash})`;
       if (good >= tries) return `${name}: ${good} of ${tries} fine`;
-      return `${name}: ${good > 0 ? `${good} of ${tries} fine so far` : 'not tried'}`;
+      if (good > 0) return `${name}: ${good} of ${tries} fine so far`;
+      return `${name}: ${progress.at > i ? 'not needed' : 'not tried'}`;
     }),
   ].join('\n');
 }

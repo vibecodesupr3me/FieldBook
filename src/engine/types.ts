@@ -54,7 +54,18 @@ export interface Amounts {
   valid: boolean;
 }
 
+/**
+ * One change to the engine, for finding a crash.
+ * - oldMeasuring: read the wetness back as large decimal numbers, as up to version 13
+ * - noMeasuring: never ask the chip which parts are still wet
+ * - noBrush: the water runs, but the brush is never drawn
+ * - noWater: the brush is drawn, but the water never runs
+ */
+export type Trial = 'oldMeasuring' | 'noMeasuring' | 'noBrush' | 'noWater';
+
 export interface EngineOptions {
+  /** Only for the crash finder. */
+  trial?: Trial;
   /**
    * Milliseconds after a new sheet in which the graphics chip is left alone.
    * Strokes made meanwhile are kept and laid down right after.
