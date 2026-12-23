@@ -195,6 +195,40 @@ describe('the engine in a browser', () => {
     await page.close();
   }, 60_000);
 
+  it('never lets the wet tone change the color of paint, also not of a pale wash', async () => {
+    const page = await openEngine();
+    const result = await page.evaluate(async () => {
+      const { engine } = window;
+      const look = async (wetShows: number) => {
+        engine.setTuning({ wetShows });
+        engine.advance(0);
+        const image = new Image();
+        image.src = window.picture();
+        await image.decode();
+        const context = document.createElement('canvas').getContext('2d')!;
+        context.drawImage(image, 0, 0);
+        const at = (x: number, y: number) => [...context.getImageData(x, y, 8, 8).data];
+        return { paint: at(76, 90), paper: at(76, 28) };
+      };
+      window.stroke('', [-40, -30], [40, -30]);
+      window.stroke('', [-40, 30], [40, 30]);
+      const at = (x: number) => ({ x, y: 30, tilt: 0.8, azimuth: 0, speed: 200, time: 0 });
+      engine.beginStroke(
+        { tool: 'brush', size: 40, mix: [{ paintId: 'yellow', amount: 1 }], water: 0.8, load: 0.12 },
+        at(-30),
+      );
+      engine.addSamples([at(30)]);
+      engine.advance(60);
+      engine.endStroke();
+      const [shown, hidden] = [await look(1), await look(0)];
+      const most = (a: number[], b: number[]) => Math.max(...a.map((v, i) => Math.abs(v - b[i]!)));
+      return { paint: most(shown.paint, hidden.paint), paper: most(shown.paper, hidden.paper) };
+    });
+    expect(result.paint).toBe(0);
+    expect(result.paper).toBeGreaterThan(10);
+    await page.close();
+  }, 60_000);
+
   it('shows the wet map without touching the painting', async () => {
     const page = await openEngine();
     const same = await page.evaluate(() => {
