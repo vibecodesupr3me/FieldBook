@@ -58,7 +58,7 @@ interface Summary {
 type Graphics = ReturnType<typeof setUp>;
 
 /** Everything that lives on the graphics chip for one page. */
-function setUp(gl: WebGL2RenderingContext, columns: number, rows: number) {
+function setUp(gl: WebGL2RenderingContext, columns: number, rows: number, bytes: boolean) {
   const half = gl.RGBA16F;
   const vertex = shaders.rectVertex;
   // Seven textures change in each step. Few chips can fill only four at once.
@@ -92,7 +92,7 @@ function setUp(gl: WebGL2RenderingContext, columns: number, rows: number) {
     ),
     scratch: makePicture(half, blockPixels, blockPixels, gl.NEAREST),
     summary: makePicture(
-      gl.RGBA32F,
+      bytes ? gl.RGBA8 : gl.RGBA32F,
       Math.ceil(columns / tile),
       Math.ceil(rows / tile),
       gl.NEAREST,
@@ -104,7 +104,7 @@ function setUp(gl: WebGL2RenderingContext, columns: number, rows: number) {
       steps: splits.map(([first, end]) =>
         makeProgram(gl, vertex, shaders.stepFragment(first, end)),
       ),
-      summary: makeProgram(gl, vertex, shaders.summaryFragment),
+      summary: makeProgram(gl, vertex, shaders.summaryFragment(bytes)),
       finish: makeProgram(gl, vertex, shaders.finishFragment),
       liftOff: makeProgram(gl, vertex, shaders.liftOffFragment),
       fade: makeProgram(gl, vertex, shaders.fadeFragment),
@@ -135,10 +135,10 @@ const overlap = (a: Rect, width: number, height: number): Rect | null => {
 };
 
 /**
- * On the Duo, a stroke within half a second of a new sheet lost the graphics seven
- * times in sixteen. After two and a half seconds of rest it never did in twenty.
+ * Rest for the phone after a new sheet. It made the crash on the Duo rarer (1 in 107
+ * first strokes instead of 8 in 18) but did not stop it.
  */
-export const settleTime = 2500;
+export const settleTime = 1200;
 /** How many kept moves are laid down in a frame. The Pencil makes one a frame. */
 const catchUp = 3;
 
@@ -146,7 +146,10 @@ export function createEngine({
   auto = true,
   onProblem,
   settle = auto ? settleTime : 0,
+  trial,
 }: EngineOptions = {}): WatercolorEngine {
+  const bytes = trial !== 'oldMeasuring';
+  const empty = () => new (bytes ? Uint8Array : Float32Array)(across * down * 4);
   let gl!: WebGL2RenderingContext;
   let g!: Graphics;
   let canvas!: HTMLCanvasElement;
@@ -169,7 +172,7 @@ export function createEngine({
 
   let steps = 0;
   let touched = new Int32Array(0); // the last step at which the brush reached each tile
-  let known = new Float32Array(0); // the latest summary, four numbers a tile
+  let known: Uint8Array | Float32Array = new Uint8Array(0); // the latest summary, four numbers a tile
   let summary: Summary | null = null;
   let toFinish: number[] = []; // blocks with dry paint waiting
   let stroke: BrushStroke | null = null;
@@ -290,8 +293,9 @@ export function createEngine({
     drawRects([{ x: 0, y: 0, width: across, height: down }]);
     const buffer = gl.createBuffer();
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
-    gl.bufferData(gl.PIXEL_PACK_BUFFER, across * down * 16, gl.STREAM_READ);
-    gl.readPixels(0, 0, across, down, gl.RGBA, gl.FLOAT, 0);
+    gl.bufferData(gl.PIXEL_PACK_BUFFER, known.byteLength, gl.STREAM_READ);
+    gl.readPixels(0, 0, across, down, gl.RGBA, bytes ? gl.UNSIGNED_BYTE : gl.FLOAT, 0);
+    recorder.note('measure');
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     summary = { step: steps, buffer, ready: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)! };
     gl.flush();
@@ -375,7 +379,7 @@ export function createEngine({
     // Going over the same spot in one stroke wets it once, not twice.
     gl.enable(gl.BLEND);
     gl.blendEquation(gl.MAX);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, waiting.length);
+    if (trial !== 'noBrush') gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, waiting.length);
     gl.disable(gl.BLEND);
     waiting = [];
   }
@@ -500,7 +504,7 @@ export function createEngine({
     `${Math.round(rects.reduce((sum, r) => sum + r.width * r.height, 0) / 1000)}k`;
 
   function takeStep() {
-    if (steps % checkEvery === 0) {
+    if (steps % checkEvery === 0 && trial !== 'noMeasuring') {
       readSummary();
       askSummary();
     }
@@ -508,8 +512,10 @@ export function createEngine({
     layBrush();
     const rects = wetRects();
     if (rects.length > 0) {
-      runWater(rects);
-      current = 1 - current;
+      if (trial !== 'noWater') {
+        runWater(rects);
+        current = 1 - current;
+      }
       handOver(`water ${cellsIn(rects)}`);
     }
     dryAtOnce = false;
@@ -678,7 +684,7 @@ export function createEngine({
     seed = 0;
     current = 0;
     touched = new Int32Array(across * down).fill(-1);
-    known = new Float32Array(across * down * 4);
+    known = empty();
   }
 
   function clearStroke() {
@@ -766,7 +772,7 @@ export function createEngine({
       rows = Math.ceil(height / cell);
       across = Math.ceil(columns / tile);
       down = Math.ceil(rows / tile);
-      g = setUp(gl, columns, rows);
+      g = setUp(gl, columns, rows, bytes);
 
       const attribute = (place: number, size: number, stride: number, offset: number) => {
         gl.enableVertexAttribArray(place);

@@ -85,7 +85,7 @@ interface WatercolorEngine {
 }
 ```
 
-`createEngine({ onProblem, settle })` reports trouble in plain words, such as the phone taking back its graphics memory. `settle` is only for tests and the crash finder. `setTuning`, `rest`, `wake`, `advance`, `workReport` and `inspect` exist for `/lab` and the tests.
+`createEngine({ onProblem, settle, trial })` reports trouble in plain words, such as the phone taking back its graphics memory. `settle` and `trial` are only for tests and the crash finder. `setTuning`, `rest`, `wake`, `advance`, `workReport` and `inspect` exist for `/lab` and the tests.
 
 The mixing area on screens 10 and 11 is a second, small engine on its own canvas, using the same code.
 
@@ -126,4 +126,5 @@ Record every stroke with its samples, brush and timing, plus a small picture at 
 - Asking again with another `power` setting does not help after a refusal: on the Duo all three were refused. Only closing Field Book did.
 - One engine paints one sheet. For a new sheet or another paper, stop the engine and start another on a new canvas.
 - One drawing command that runs too long makes the phone stop it, and Safari's graphics then stay dead (WebKit pull request 77629). Hand work over in short pieces with `flush`, and never start a frame while two are unfinished.
-- Leave the graphics alone for the first 2.5 seconds of a new sheet (`settleTime`). A stroke within half a second lost the graphics on the Duo in 7 of 16 tries, and never after a rest. Strokes made meanwhile are kept and laid down in order, three moves a frame.
+- A rest after a new sheet (`settleTime`) made the lost graphics rarer on the Duo but did not stop them. Strokes made meanwhile are kept and laid down in order, three moves a frame.
+- The look at which tiles are wet is read back as bytes. Reading 32-bit decimals back is the suspect for the lost graphics; see the open question in `CLAUDE.md`.
