@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   createEngine,
+  GraphicsProblem,
   paints,
   type BrushState,
   type PaperKind,
@@ -28,6 +29,8 @@ const papers: [PaperKind, string][] = [
   ['cold', 'Cold'],
   ['rough', 'Rough'],
 ];
+/** Waits before asking the phone for graphics memory again, in milliseconds. */
+const patience = [300, 1000, 2500];
 const swatches = import.meta.glob<string>('../../../design/assets/swatch-*.webp', {
   eager: true,
   import: 'default',
@@ -47,7 +50,10 @@ export function LabPage() {
   const [hidden, setHidden] = useState(false);
   const [more, setMore] = useState(false);
   const [message, setMessage] = useState(hint);
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState<{ message: string; detail: string } | null>(null);
+  // Each try gets a new canvas, because one that was refused stays refused.
+  const [sheet, setSheet] = useState(0);
+  const triesLeft = useRef([...patience]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('Dry');
   const [speed, setSpeed] = useState<SpeedResult | null>(null);
@@ -63,9 +69,35 @@ export function LabPage() {
     load: settings.load / 100,
   };
 
+  const applySettings = (engine: WatercolorEngine) => {
+    engine.setDryingSpeed(60 / settings.drying);
+    engine.setTuning({
+      edge: settings.edge / 100,
+      grain: settings.grain / 100,
+      tiltWidth: settings.tiltWidth / 100,
+      drySpeed: settings.drySpeed,
+    });
+  };
+
+  const startAgain = () => {
+    triesLeft.current = [...patience];
+    setProblem(null);
+    setBusy(false);
+    setSheet((n) => n + 1);
+  };
+
+  useEffect(
+    () => platform.onLeave(() => engineRef.current?.stop(), startAgain),
+    [],
+  );
+
   useEffect(() => {
     const canvas = canvasRef.current!;
-    const engine = createEngine({ onProblem: setProblem });
+    const engine = createEngine({
+      onProblem: (message) => setProblem({ message, detail: 'context lost while in use' }),
+    });
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let left = false;
     let painting = false;
     let frame = 0;
     let disconnect = () => {};
@@ -74,18 +106,30 @@ export function LabPage() {
     const observer = new ResizeObserver(fit);
 
     engine
-      .start(canvas, { ...page, paper: 'cold' })
+      .start(canvas, { ...page, paper })
       .then(() => {
+        if (left) return;
         engineRef.current = engine;
+        applySettings(engine);
+        engine.showWetMap(wetMap);
         observer.observe(canvas);
         disconnect = connectInput(canvas, engine, () => brush.current, (now) => {
           painting = now;
           if (!now) meter.current.pause();
         });
       })
-      .catch((error: unknown) =>
-        setProblem(error instanceof Error ? error.message : 'The paper could not start.'),
-      );
+      .catch((error: unknown) => {
+        if (left) return;
+        const wait = triesLeft.current.shift();
+        if (error instanceof GraphicsProblem && wait !== undefined) {
+          retry = setTimeout(() => setSheet((n) => n + 1), wait);
+          return;
+        }
+        setProblem({
+          message: error instanceof Error ? error.message : 'The paper could not start.',
+          detail: error instanceof GraphicsProblem ? error.detail : 'unexpected error',
+        });
+      });
 
     const watch = (time: number) => {
       if (painting) meter.current.frame(time);
@@ -98,6 +142,8 @@ export function LabPage() {
       setStatus(anyWet ? `Wet, about ${Math.max(1, Math.ceil(secondsUntilDry))} s` : 'Dry');
     }, 500);
     return () => {
+      left = true;
+      clearTimeout(retry);
       cancelAnimationFrame(frame);
       clearInterval(timer);
       observer.disconnect();
@@ -105,17 +151,10 @@ export function LabPage() {
       engineRef.current = null;
       engine.stop();
     };
-  }, []);
+  }, [sheet]);
 
   useEffect(() => {
-    const engine = engineRef.current;
-    engine?.setDryingSpeed(60 / settings.drying);
-    engine?.setTuning({
-      edge: settings.edge / 100,
-      grain: settings.grain / 100,
-      tiltWidth: settings.tiltWidth / 100,
-      drySpeed: settings.drySpeed,
-    });
+    if (engineRef.current) applySettings(engineRef.current);
   }, [settings]);
 
   const newSheet = (kind: PaperKind) => {
@@ -172,11 +211,21 @@ export function LabPage() {
 
   return (
     <main className="lab">
-      <canvas ref={canvasRef} aria-label="Paper" />
+      <canvas key={sheet} ref={canvasRef} aria-label="Paper" />
       {problem && (
-        <p className="card lab-problem" role="alert">
-          {problem}
-        </p>
+        <div className="card lab-problem" role="alert">
+          <p>{problem.message}</p>
+          <button className="pill main" onClick={startAgain}>
+            Start again
+          </button>
+          <p>
+            If that does not help, close Field Book fully and open it again. If it still fails, send
+            Claude a picture of this.
+          </p>
+          <p>
+            <small>Round 2, second version. {problem.detail}</small>
+          </p>
+        </div>
       )}
       {hidden ? (
         <button className="pill lab-show" onClick={() => setHidden(false)}>

@@ -18,7 +18,14 @@
   position: absolute;
   top: 14px;
   left: 14px;
+  z-index: 1;
   width: 300px;
+  display: grid;
+  gap: 8px;
+}
+
+.lab .lab-problem .pill {
+  background: var(--action);
 }
 
 /* Clear of the clock strip on the right and the bar at the bottom. */
