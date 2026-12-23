@@ -4,7 +4,7 @@ import { platform } from '../../platform';
 import { drawingRatio, page } from '../lab/drawingSize';
 import { parse, plan, record, report, pauses, startAt, type Progress } from './plan';
 
-const key = 'field-book.crash-finder-5';
+const key = 'field-book.crash-finder-6';
 /** Says that this page was loaded by the finder itself, right after a good stroke. */
 const againKey = 'field-book.crash-finder-again';
 /** Then the page loads again, because Safari keeps old drawing areas for a while. */
@@ -18,27 +18,25 @@ type Outcome = { kind: 'good' } | { kind: 'left' } | { kind: 'refused' } | { kin
 
 /** Opens a new sheet and makes one stroke, as close to a real one as possible. */
 async function firstStroke(canvas: HTMLCanvasElement, at: number, turn: number): Promise<Outcome> {
-  const { trial, small } = plan[at]!;
-  const sheet = small ? { width: page.width / 2, height: page.height / 2 } : page;
+  const { trial } = plan[at]!;
   const pause = pauses[turn % pauses.length]!;
   let crash = '';
   let left = !platform.isInFront();
   const stopWatching = platform.onFrontChange((now) => (left ||= !now));
   const engine = createEngine({
-    settle: 0,
     trial,
     onProblem: () => (crash ||= engine.workReport().slice(1).join('; ')),
   });
   try {
-    await engine.start(canvas, { ...sheet, paper: 'cold' });
+    await engine.start(canvas, { ...page, paper: 'cold' });
     const { clientWidth: width, clientHeight: height } = canvas;
     engine.resize(width, height, drawingRatio({ width, height }, window.devicePixelRatio));
     await wait(pause);
     // The Pencil reports about eight points a frame.
     const points = 45 * 8;
     const point = (i: number) => ({
-      x: sheet.width * (0.35 * (i / points) - 0.05),
-      y: sheet.height * 0.3 * Math.sin((i / points) * 5),
+      x: page.width * (0.35 * (i / points) - 0.05),
+      y: page.height * 0.3 * Math.sin((i / points) * 5),
       tilt: 0.7,
       azimuth: 0,
       speed: 450,
@@ -186,7 +184,7 @@ export function FinderPage() {
         ) : (
           <p>
             It paints first strokes by itself to test the fix.
-            Tap Part 1 to start. It picks the parts that are needed after that.
+            Tap Part 1 to start. The other parts follow by themselves.
           </p>
         )}
         <pre>{report(progress, '', found).split('\n').slice(2).join('\n')}</pre>

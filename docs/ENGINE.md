@@ -85,7 +85,7 @@ interface WatercolorEngine {
 }
 ```
 
-`createEngine({ onProblem, settle, trial })` reports trouble in plain words, such as the phone taking back its graphics memory. `settle` and `trial` are only for tests and the crash finder. `setTuning`, `rest`, `wake`, `advance`, `workReport` and `inspect` exist for `/lab` and the tests.
+`createEngine({ onProblem, trial })` reports trouble in plain words, such as the phone taking back its graphics memory. `trial` is only for the crash finder. `setTuning`, `rest`, `wake`, `advance`, `workReport` and `inspect` exist for `/lab` and the tests.
 
 The mixing area on screens 10 and 11 is a second, small engine on its own canvas, using the same code.
 
@@ -113,7 +113,7 @@ Record every stroke with its samples, brush and timing, plus a small picture at 
 - 16-bit numbers are too coarse for slow drying, so values are rounded up or down by chance. The chances come from the cell and the step number, so the same strokes still give the same picture.
 - Paint leaving a cell is exactly what arrives next door, so none is made or lost.
 - The rim of a wash dries faster than the middle. Water flows there to replace it and leaves its paint, which makes the dark edge.
-- Every 30 steps the engine checks which tiles are wet, and only works on those. Dry paint joins the finished picture one block at a time.
+- The engine works out from the brush marks which tiles can still be wet (`wetTiles.ts`), and only works on those. That time is never too short, so no wet paint is forgotten; the time it tells the person is a likely one. Dry paint joins the finished picture one block at a time, about once a second.
 - Drying is about 60 seconds for a full wash (owner's choice). Paint time stops while the app is closed.
 - The tests run the engine in Chrome with software graphics (`tests/engine.browser.test.ts`).
 - The wet map's bands follow what paint does there: color runs above a quarter of a normal coat of water, edges go soft down to half damp, and below that new strokes stay crisp.
@@ -126,5 +126,4 @@ Record every stroke with its samples, brush and timing, plus a small picture at 
 - Asking again with another `power` setting does not help after a refusal: on the Duo all three were refused. Only closing Field Book did.
 - One engine paints one sheet. For a new sheet or another paper, stop the engine and start another on a new canvas.
 - One drawing command that runs too long makes the phone stop it, and Safari's graphics then stay dead (WebKit pull request 77629). Hand work over in short pieces with `flush`, and never start a frame while two are unfinished.
-- A rest after a new sheet (`settleTime`) made the lost graphics rarer on the Duo but did not stop them. Strokes made meanwhile are kept and laid down in order, three moves a frame.
-- The look at which tiles are wet is read back as bytes. Reading 32-bit decimals back is the suspect for the lost graphics; see the open question in `CLAUDE.md`.
+- Never ask the graphics chip for anything back while painting. Every half second the engine used to have it add up which tiles were wet and read that back, and the Duo lost its graphics in 9 of 19 first strokes. Without it, none of 20. A test checks this.
