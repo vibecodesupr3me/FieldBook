@@ -6,7 +6,7 @@ type Point = [x: number, y: number];
 interface Hand {
   /** Paints a line at a natural pace. Points are measured from the middle of the demo. */
   paint(paintId: string, points: Point[], options?: Partial<Look>): Promise<void>;
-  /** Shows this many seconds of drying, sped up. */
+  /** Lets the paint dry for this long, at its normal pace. */
   wait(seconds: number): Promise<void>;
   dry(): Promise<void>;
 }
@@ -34,48 +34,43 @@ export const demos: readonly Demo[] = [
   {
     name: 'Flat wash',
     look: 'Four wet strokes join into one mostly even tone.',
-    async run({ paint, wait }) {
+    async run({ paint }) {
       for (const y of [-60, -20, 20, 60]) {
         await paint('cerulean', [[-110, y], [110, y]], { size: 62, load: 0.4 });
       }
-      await wait(65);
     },
   },
   {
     name: 'Dark edges',
     look: 'As it dries, paint gathers at the rim.',
-    async run({ paint, wait }) {
+    async run({ paint }) {
       await paint('rose', [[-80, 0], [80, 0]], { size: 130, load: 0.35, water: 1 });
-      await wait(75);
     },
   },
   {
     name: 'Wet into wet',
     look: 'The same stroke: soft on wet paper above, crisp on dry paper below.',
-    async run({ paint, wait }) {
+    async run({ paint }) {
       await paint('', [[-90, -50], [90, -50]], { ...clean, size: 100 });
       await paint('violet', [[-80, -50], [80, -50]], { size: 26 });
       await paint('violet', [[-80, 50], [80, 50]], { size: 26 });
-      await wait(65);
     },
   },
   {
     name: 'Bloom',
-    look: 'Water dropped into a damp wash pushes the paint out into a rough ring.',
+    look: 'After 25 seconds, water drops into the damp wash and pushes the paint out into a rough ring.',
     async run({ paint, wait }) {
       await paint('indigo', [[-60, 0], [60, 0]], { size: 150, load: 0.45 });
-      await wait(30);
+      await wait(25);
       await paint('', [[-4, 0], [4, 2]], { ...clean, size: 60 });
-      await wait(60);
     },
   },
   {
     name: 'Granulation',
     look: 'Cerulean settles into the dips of the paper. Rose below stays smooth. Try it on Rough.',
-    async run({ paint, wait }) {
+    async run({ paint }) {
       await paint('cerulean', [[-100, -45], [100, -45]], { size: 76, load: 0.45 });
       await paint('rose', [[-100, 45], [100, 45]], { size: 76, load: 0.45 });
-      await wait(65);
     },
   },
   {
@@ -83,24 +78,23 @@ export const demos: readonly Demo[] = [
     look: 'Cerulean over dry Yellow turns it green. The yellow stays where it was.',
     async run({ paint, wait, dry }) {
       await paint('yellow', [[-110, 0], [110, 0]], { size: 90 });
-      await wait(20);
+      await wait(3);
       await dry();
       await paint('cerulean', [[-20, -90], [20, 90]], { size: 76 });
-      await wait(65);
     },
   },
   {
     name: 'Dry brush',
     look: 'Fast strokes catch only the high points. The slow one below covers everything.',
-    async run({ paint, wait }) {
+    async run({ paint }) {
       await paint('umber', [[-110, -50], [110, -60]], { size: 60, speed: 3400 });
       await paint('umber', [[-110, 45], [110, 40]], { size: 60 });
-      await wait(60);
     },
   },
 ];
 
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+const pause = (seconds: number) => new Promise<void>((resolve) => setTimeout(resolve, seconds * 1000));
 
 export function makeHand(engine: WatercolorEngine, middle: { x: number; y: number }): Hand {
   return {
@@ -132,13 +126,12 @@ export function makeHand(engine: WatercolorEngine, middle: { x: number; y: numbe
       await frame();
     },
     async wait(seconds) {
-      // Each step is the same as always; the engine takes as many as the phone can.
-      await engine.fastForward(seconds * 60);
+      await pause(seconds);
     },
     async dry() {
       engine.dryNow();
-      // Dry paint joins the finished picture within a second.
-      await engine.fastForward(70);
+      // Dry paint joins the finished picture within two seconds.
+      await pause(2);
     },
   };
 }

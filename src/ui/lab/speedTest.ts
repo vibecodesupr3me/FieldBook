@@ -4,8 +4,6 @@ import { FrameMeter, type FrameSummary } from './frameMeter';
 
 export interface SpeedResult {
   wholePageWet: FrameSummary | null;
-  /** Most steps of water the phone managed in one frame; painting needs one. */
-  stepsInOneFrame: number;
 }
 
 const pause = (milliseconds: number) =>
@@ -33,7 +31,6 @@ export async function runSpeedTest(engine: WatercolorEngine, page: Size): Promis
     };
     requestAnimationFrame(frame);
   });
-  const stepsInOneFrame = await engine.fastForward(400);
   engine.clear();
-  return { wholePageWet: meter.summary(), stepsInOneFrame };
+  return { wholePageWet: meter.summary() };
 }

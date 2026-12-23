@@ -52,6 +52,7 @@ export function buildLabReport(
   paper: PaperKind,
   painting: FrameSummary | null,
   speed: SpeedResult | null,
+  log: string[],
 ): string {
   return [
     'FIELD BOOK PAINT LAB, ROUND 2',
@@ -59,8 +60,9 @@ export function buildLabReport(
     `Usable size: ${screen.viewport.width} x ${screen.viewport.height}, pixel ratio ${screen.pixelRatio}`,
     `While painting: ${frames(painting)}`,
     `Whole page wet: ${frames(speed?.wholePageWet ?? null)}`,
-    `Steps of water in one frame, 4 at most: ${speed?.stepsInOneFrame ?? 'not measured'}`,
     `Paper: ${paper}`,
     ...sliders.map(({ key, label, show }) => `${label}: ${show(settings[key])}`),
+    'Log:',
+    ...log,
   ].join('\n');
 }

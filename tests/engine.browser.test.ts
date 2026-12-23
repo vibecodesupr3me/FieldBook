@@ -178,45 +178,42 @@ describe('the engine in a browser', () => {
     await page.close();
   }, 60_000);
 
-  it('never hands a busy phone more work than it can finish', async () => {
-    const page = await openEngine();
-    const result = await page.evaluate(async () => {
+  it.each([
+    ['in one go', undefined],
+    ['in two halves', 4],
+  ])('takes at most two steps in a frame, drawing each %s', async (_, drawBuffers) => {
+    const page = await openEngine(drawBuffers);
+    const steps = await page.evaluate(async () => {
       const proto = WebGL2RenderingContext.prototype;
-      let passes = 0;
-      const drawn = proto.drawArraysInstanced;
-      proto.drawArraysInstanced = function (...args) {
-        passes += 1;
-        return drawn.apply(this, args);
+      // Which steps ran in each frame. A step drawn in two halves sets its number twice.
+      const frames = new Map<unknown, Set<number>>();
+      const original = proto.uniform1ui;
+      proto.uniform1ui = function (place, step) {
+        const now = document.timeline.currentTime;
+        frames.set(now, (frames.get(now) ?? new Set()).add(step));
+        return original.call(this, place, step);
       };
-      const { createEngine } = window.engineModule;
-      const engine = createEngine();
+      const engine = window.engineModule.createEngine();
       await engine.start(document.createElement('canvas'), { width: 160, height: 128, paper: 'cold' });
       engine.resize(160, 128, 1);
-      const at = { x: 0, y: 0, tilt: 1, azimuth: 0, speed: 0, time: 0 };
       engine.beginStroke(
         { tool: 'brush', size: 60, mix: [{ paintId: 'teal', amount: 1 }], water: 1, load: 1 },
-        at,
+        { x: 0, y: 0, tilt: 1, azimuth: 0, speed: 0, time: 0 },
       );
       engine.endStroke();
-      const most = await engine.fastForward(60);
-      const wet = engine.wetness().anyWet;
-
-      // Now a phone that never reports being done.
-      const asked = proto.getSyncParameter;
-      proto.getSyncParameter = function (sync, name) {
-        return name === this.SYNC_STATUS ? this.UNSIGNALED : asked.call(this, sync, name);
-      };
-      void engine.fastForward(600);
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      passes = 0;
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      for (let i = 0; i < 30; i += 1) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        if (i % 10 === 0) {
+          const start = performance.now();
+          while (performance.now() - start < 120); // the page is stuck for a while
+        }
+      }
       engine.stop();
-      return { most, wet, passes };
+      const counts = [...frames.values()].map((steps) => steps.size);
+      return { most: Math.max(...counts), total: counts.reduce((a, b) => a + b, 0) };
     });
-    expect(result.most).toBeGreaterThanOrEqual(1);
-    expect(result.most).toBeLessThanOrEqual(4);
-    expect(result.wet).toBe(true);
-    expect(result.passes).toBeLessThan(10);
+    expect(steps.total).toBeGreaterThan(5);
+    expect(steps.most).toBeLessThanOrEqual(2);
     await page.close();
   }, 60_000);
 });

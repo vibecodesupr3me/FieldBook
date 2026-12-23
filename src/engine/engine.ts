@@ -22,7 +22,6 @@ const paperPeriod = 512; // units before the paper texture repeats
 const paperPixels = 1024;
 const finishedDetail = 3; // pixels per unit of the finished picture; the Duo shows about 2.8
 const slots = 12;
-const mostHurry = 4; // steps in one frame when drying is sped up
 
 // Seconds, at normal drying speed. Together about a minute for a full wash.
 const secondsPerWater = 40;
@@ -180,13 +179,6 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
   let lastFrame = 0;
   let owed = 0; // seconds of paint time not simulated yet
   let running = false;
-  let inFlight: { done: WebGLSync; since: number }[] = [];
-  let hurry: {
-    left: number;
-    pace: number;
-    fastest: number;
-    resolve(fastest: number): void;
-  } | null = null;
 
   // --- Drawing helpers ---
 
@@ -549,28 +541,9 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
     drawRects(parts.filter((part) => part !== null));
   }
 
-  /** How many frames of work the graphics chip still has to finish. */
-  function framesBehind(time: number) {
-    while (
-      inFlight[0] &&
-      (gl.getSyncParameter(inFlight[0].done, gl.SYNC_STATUS) === gl.SIGNALED ||
-        time - inFlight[0].since > 1000)
-    ) {
-      gl.deleteSync(inFlight.shift()!.done);
-    }
-    return inFlight.length;
-  }
-
   function onFrame(time: number) {
     frame = 0;
     if (!running || gl.isContextLost()) return;
-    // Never pile up work: a phone that is handed too much takes its graphics back.
-    const behind = framesBehind(time);
-    if (behind >= (hurry ? 1 : 2)) {
-      if (hurry) hurry.pace = Math.max(1, hurry.pace - 1);
-      schedule();
-      return;
-    }
     // After a pause, such as the app being closed, paint time goes on from where it was.
     const passed = lastFrame ? Math.min((time - lastFrame) / 1000, 0.1) : 0;
     lastFrame = time;
@@ -579,31 +552,13 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
     const most = passed > 0.022 ? 1 : 2;
     let count = Math.min(most, Math.floor(owed * stepsPerSecond + 0.05));
     if (waiting.length > 0) count = Math.max(1, count); // the mark never waits
-    owed = Math.min(Math.max(0, owed - count / stepsPerSecond), 1 / stepsPerSecond);
-    if (hurry) {
-      count = Math.min(Math.floor(hurry.pace), hurry.left);
-      hurry.left -= count;
-      hurry.fastest = Math.max(hurry.fastest, count);
-      // Speed up slowly, and only while frames arrive on time.
-      hurry.pace = passed > 0.02 ? Math.max(1, hurry.pace - 1) : Math.min(mostHurry, hurry.pace + 0.1);
-    }
     for (let i = 0; i < count; i += 1) takeStep();
+    owed = Math.min(Math.max(0, owed - count / stepsPerSecond), 1 / stepsPerSecond);
     if (redrawAll) draw(null);
     else if (count > 0) draw(wetRects());
-    if (redrawAll || count > 0) {
-      inFlight.push({ done: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!, since: time });
-      gl.flush();
-    }
     redrawAll = false;
-    if (hurry && hurry.left <= 0) endHurry();
-    if (busy() || hurry) schedule();
+    if (busy()) schedule();
     else lastFrame = 0;
-  }
-
-  function endHurry() {
-    const finished = hurry;
-    hurry = null;
-    finished?.resolve(finished.fastest);
   }
 
   function schedule() {
@@ -678,7 +633,6 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
     event.preventDefault();
     if (!running) return;
     running = false;
-    endHurry();
     onProblem?.(lostMessage);
   };
 
@@ -718,7 +672,6 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
         );
       }
       gl = context;
-      inFlight = [];
       canvas.addEventListener('webglcontextlost', onLost);
       page = { width, height, paper };
       columns = Math.ceil(width / cell);
@@ -824,15 +777,6 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
       refresh();
     },
 
-    fastForward(count) {
-      if (!running) return Promise.resolve(0);
-      endHurry();
-      return new Promise((resolve) => {
-        hurry = { left: count, pace: 1, fastest: 0, resolve };
-        schedule();
-      });
-    },
-
     advance(count) {
       if (!running) return;
       for (let i = 0; i < count; i += 1) takeStep();
@@ -860,7 +804,6 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
 
     stop() {
       running = false;
-      endHurry();
       cancelAnimationFrame(frame);
       canvas?.removeEventListener('webglcontextlost', onLost);
       gl?.getExtension('WEBGL_lose_context')?.loseContext();

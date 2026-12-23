@@ -11,6 +11,8 @@ import {
 import { platform } from '../../platform';
 import { demos, makeHand, type Demo } from './demos';
 import { FrameMeter } from './frameMeter';
+import { drawingRatio } from './drawingSize';
+import { LabLog } from './labLog';
 import { connectInput } from './paintInput';
 import { buildLabReport, sliders, startSettings } from './settings';
 import { runSpeedTest, type SpeedResult } from './speedTest';
@@ -30,7 +32,8 @@ const papers: [PaperKind, string][] = [
   ['rough', 'Rough'],
 ];
 /** Waits before asking the phone for graphics memory again, in milliseconds. */
-const patience = [300, 1000, 2500];
+const patience = [1500];
+const log = new LabLog(platform.storage);
 const swatches = import.meta.glob<string>('../../../design/assets/swatch-*.webp', {
   eager: true,
   import: 'default',
@@ -53,8 +56,7 @@ export function LabPage() {
   const [problem, setProblem] = useState<{ message: string; detail: string } | null>(null);
   // Each try gets a new canvas, because one that was refused stays refused.
   const [sheet, setSheet] = useState(0);
-  // For the small print: what went wrong since the page opened, and during what.
-  const history = useRef<string[]>([]);
+  // For the log: what was going on when something went wrong.
   const doing = useRef('painting');
   const triesLeft = useRef([...patience]);
   const [busy, setBusy] = useState(false);
@@ -90,7 +92,11 @@ export function LabPage() {
   };
 
   useEffect(
-    () => platform.onLeave(() => engineRef.current?.stop(), startAgain),
+    () =>
+      platform.onLeave(() => {
+        log.add('left the page');
+        engineRef.current?.stop();
+      }, startAgain),
     [],
   );
 
@@ -98,17 +104,24 @@ export function LabPage() {
     const canvas = canvasRef.current!;
     const engine = createEngine({
       onProblem: (message) => {
-        history.current.push(`lost during ${doing.current}`);
+        log.add(`lost during ${doing.current}`);
         setProblem({ message, detail: 'context lost while in use' });
       },
     });
     let retry: ReturnType<typeof setTimeout> | undefined;
     let left = false;
     let painting = false;
+    let strokes = 0;
     let frame = 0;
     let disconnect = () => {};
-    const fit = () =>
-      engine.resize(canvas.clientWidth, canvas.clientHeight, Math.min(window.devicePixelRatio, 3));
+    const started = performance.now();
+    const lost = log.all().filter((line) => line.includes('lost during')).length;
+    const fit = () => {
+      const { clientWidth: width, clientHeight: height } = canvas;
+      const ratio = drawingRatio({ width, height }, window.devicePixelRatio, lost);
+      log.add(`paper ${width} x ${height} at ${ratio.toFixed(2)}`);
+      engine.resize(width, height, ratio);
+    };
     const observer = new ResizeObserver(fit);
 
     engine
@@ -121,11 +134,13 @@ export function LabPage() {
         observer.observe(canvas);
         disconnect = connectInput(canvas, engine, () => brush.current, (now) => {
           painting = now;
+          if (now) strokes += 1;
           if (!now) meter.current.pause();
         });
       })
       .catch((error: unknown) => {
         if (left) return;
+        log.add(`refused: ${error instanceof GraphicsProblem ? error.detail : String(error)}`);
         const wait = triesLeft.current.shift();
         if (error instanceof GraphicsProblem && wait !== undefined) {
           retry = setTimeout(() => setSheet((n) => n + 1), wait);
@@ -147,8 +162,14 @@ export function LabPage() {
       const { anyWet, secondsUntilDry } = engine.wetness();
       setStatus(anyWet ? `Wet, about ${Math.max(1, Math.ceil(secondsUntilDry))} s` : 'Dry');
     }, 500);
+    const diary = setInterval(() => {
+      if (!engineRef.current || document.hidden) return;
+      const seconds = Math.round((performance.now() - started) / 1000);
+      log.still(`${doing.current}, ${seconds} s, ${strokes} strokes, ${engine.wetness().anyWet ? 'wet' : 'dry'}`);
+    }, 2000);
     return () => {
       left = true;
+      clearInterval(diary);
       clearTimeout(retry);
       cancelAnimationFrame(frame);
       clearInterval(timer);
@@ -178,7 +199,7 @@ export function LabPage() {
     if (!engine) return;
     setBusy(true);
     toggleWetMap(false);
-    setMessage('Testing. Leave it alone for about ten seconds.');
+    setMessage('Testing. Leave it alone for five seconds.');
     doing.current = 'speed test';
     const result = await runSpeedTest(engine, page);
     doing.current = 'painting';
@@ -214,6 +235,7 @@ export function LabPage() {
       paper,
       meter.current.summary(),
       speed,
+      log.all(),
     );
     const copied = await platform.copyText(report);
     setMessage(copied ? 'Copied. Paste it into the chat.' : `Copying was blocked. ${report}`);
@@ -229,11 +251,16 @@ export function LabPage() {
             Start again
           </button>
           <p>
-            If that does not help, the phone wants a fresh start: close Field Book fully and open it again. If it still fails, send
-            Claude a picture of this.
+            After a crash the phone may refuse until it is restarted. Turn it off and on, then come
+            back here. If it happens again, tap Copy details and paste them to Claude.
           </p>
+          <button className="pill light" onClick={copy}>
+            Copy details
+          </button>
           <p>
-            <small>Round 2, third version. {[problem.detail, ...history.current].join('; ')}</small>
+            <small>
+              Round 2, fourth version. {problem.detail}. {log.all().slice(-3).join('; ')}
+            </small>
           </p>
         </div>
       )}
@@ -246,7 +273,7 @@ export function LabPage() {
           {more && (
             <div className="lab-settings">
               <h2>See the seven behaviors</h2>
-              <p>Each one starts a new sheet and shows drying sped up.</p>
+              <p>Each one starts a new sheet. Then watch it dry, about a minute.</p>
               <div className="lab-actions two">
                 {demos.map((demo) => (
                   <button key={demo.name} className="pill" onClick={() => show(demo)}>
