@@ -311,10 +311,10 @@ describe('the engine in a browser', () => {
     await page.close();
   }, 60_000);
 
-  it('paints the same picture with every change the crash finder tries', async () => {
+  it('leaves out only what a crash finder change says, without graphics errors', async () => {
     const page = await openEngine();
-    const pictures = await page.evaluate(async () => {
-      const paint = async (trial?: 'warm' | 'direct' | 'halves' | 'wait' | 'whole') => {
+    const result = await page.evaluate(async () => {
+      const paint = async (trial?: 'plainPaper' | 'noBrush' | 'noWater' | 'noMeasuring' | 'whole') => {
         const canvas = document.createElement('canvas');
         const engine = window.engineModule.createEngine({ auto: false, trial });
         await engine.start(canvas, { width: 160, height: 128, paper: 'cold' });
@@ -329,19 +329,28 @@ describe('the engine in a browser', () => {
           engine.advance(1);
         }
         engine.endStroke();
-        engine.advance(90);
+        engine.advance(20);
         const picture = canvas.toDataURL();
+        const painted = engine.inspect().paint > 0;
+        const error = canvas.getContext('webgl2')!.getError();
         engine.stop();
-        return picture;
+        return { picture, painted, error };
       };
       const usual = await paint();
-      const same: Record<string, boolean> = {};
-      for (const trial of ['warm', 'direct', 'halves', 'wait', 'whole'] as const) {
-        same[trial] = (await paint(trial)) === usual;
+      const seen: Record<string, unknown> = {};
+      for (const trial of ['plainPaper', 'noBrush', 'noWater', 'noMeasuring', 'whole'] as const) {
+        const { picture, painted, error } = await paint(trial);
+        seen[trial] = { same: picture === usual.picture, painted, error };
       }
-      return same;
+      return seen;
     });
-    expect(pictures).toEqual({ warm: true, direct: true, halves: true, wait: true, whole: true });
+    expect(result).toEqual({
+      plainPaper: { same: false, painted: true, error: 0 },
+      noBrush: { same: false, painted: false, error: 0 },
+      noWater: { same: false, painted: false, error: 0 },
+      noMeasuring: { same: true, painted: true, error: 0 },
+      whole: { same: true, painted: true, error: 0 },
+    });
     await page.close();
   }, 90_000);
 });

@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { createEngine, GraphicsProblem } from '../../engine';
 import { platform } from '../../platform';
 import { drawingRatio, page } from '../lab/drawingSize';
-import { parse, plan, record, report, startAt, type Progress } from './plan';
+import { parse, plan, record, report, shortPauses, startAt, tries, type Progress } from './plan';
 
-const key = 'field-book.crash-finder';
+const key = 'field-book.crash-finder-3';
 /** Says that this page was loaded by the finder itself, right after a good stroke. */
 const againKey = 'field-book.crash-finder-again';
 /** Then the page loads again, because Safari keeps old drawing areas for a while. */
@@ -18,7 +18,7 @@ type Outcome = { kind: 'good' } | { kind: 'left' } | { kind: 'refused' } | { kin
 
 /** Opens a new sheet and makes one stroke, as close to a real one as possible. */
 async function firstStroke(canvas: HTMLCanvasElement, at: number, turn: number): Promise<Outcome> {
-  const { trial, small } = plan[at]!;
+  const { trial, small, pause = shortPauses[turn % shortPauses.length]! } = plan[at]!;
   let crash = '';
   let left = !platform.isInFront();
   const stopWatching = platform.onFrontChange((now) => (left ||= !now));
@@ -31,7 +31,7 @@ async function firstStroke(canvas: HTMLCanvasElement, at: number, turn: number):
     await engine.start(canvas, { ...sheet, paper: 'cold' });
     const { clientWidth: width, clientHeight: height } = canvas;
     engine.resize(width, height, drawingRatio({ width, height }, window.devicePixelRatio));
-    await wait([200, 700, 1200, 400][turn % 4]!);
+    await wait(pause);
     // The Pencil reports about eight points a frame.
     const points = 45 * 8;
     const point = (i: number) => ({
@@ -57,7 +57,7 @@ async function firstStroke(canvas: HTMLCanvasElement, at: number, turn: number):
     engine.rest();
     engine.wake();
     await wait(100);
-    if (crash) return { kind: 'crash', what: crash };
+    if (crash) return { kind: 'crash', what: `pause ${pause}; ${crash}` };
     return { kind: left ? 'left' : 'good' };
   } catch (error) {
     if (error instanceof GraphicsProblem) return { kind: 'refused' };
@@ -159,8 +159,8 @@ export function FinderPage() {
           </p>
         ) : stop === 'crash' ? (
           <p>
-            <b>It caught a crash. That is good news.</b> First tap Copy results and paste them to
-            Claude. Then close Field Book fully and open the crash finder again.{' '}
+            <b>It caught a crash. That is good news.</b> Close Field Book fully in the app switcher
+            and open the crash finder again. No need to copy anything until it says All done.{' '}
             <b>If it does not go on by itself, tap Part {progress.at + 1}.</b>
           </p>
         ) : stop === 'refused' ? (
@@ -176,14 +176,14 @@ export function FinderPage() {
           <p>
             <b>
               Part {progress.at + 1} of {plan.length}: {now!.name}, stroke{' '}
-              {progress.results[progress.at]!.good + 1} of {now!.tries}.
+              {progress.results[progress.at]!.good + 1} of {tries}.
             </b>{' '}
             Leave the phone open and do not touch it. The page blinks now and then.
           </p>
         ) : (
           <p>
             It paints first strokes by itself to find what makes the phone take the graphics away.
-            Tap the part to start with. Each takes about two minutes, then the next one follows.
+            Tap the part to start with. Each takes about a minute, then the next one follows.
           </p>
         )}
         <pre>{report(progress, '', found).split('\n').slice(2).join('\n')}</pre>

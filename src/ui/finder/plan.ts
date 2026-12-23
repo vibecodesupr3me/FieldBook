@@ -7,17 +7,23 @@ export interface Version {
   trial?: Trial;
   /** A quarter of the sheet, so about a quarter of the memory. */
   small?: true;
-  tries: number;
+  /** Milliseconds between a new sheet and its first stroke. */
+  pause?: number;
 }
 
+/** The first five crashes all came after a short pause. */
+export const shortPauses = [200, 400] as const;
+/** As it is, about one in four crashed, so this many good ones are not luck. */
+export const tries = 20;
+
 export const plan: readonly Version[] = [
-  { name: 'As it is now', tries: 40 },
-  { name: 'Warmed up first', trial: 'warm', tries: 25 },
-  { name: 'Wetness read directly', trial: 'direct', tries: 25 },
-  { name: 'Four textures at a time', trial: 'halves', tries: 25 },
-  { name: 'Waits after each step', trial: 'wait', tries: 25 },
-  { name: 'Whole view each time', trial: 'whole', tries: 25 },
-  { name: 'Small sheet', small: true, tries: 25 },
+  { name: 'Long pause first', pause: 2500 },
+  { name: 'Plain paper', trial: 'plainPaper' },
+  { name: 'Water without brush', trial: 'noBrush' },
+  { name: 'Brush without water', trial: 'noWater' },
+  { name: 'Without measuring', trial: 'noMeasuring' },
+  { name: 'Whole view each time', trial: 'whole' },
+  { name: 'Small sheet', small: true },
 ];
 
 export interface Progress {
@@ -56,20 +62,18 @@ export function record(progress: Progress, crash: string | null): Progress {
     if (i !== at) return result;
     return crash === null ? { ...result, good: result.good + 1 } : { ...result, crash };
   });
-  const done = crash !== null || results[at]!.good >= plan[at]!.tries;
-  // If the engine as it is never crashes here, trying changes to it shows nothing.
-  const pointless = at === 0 && done && crash === null;
-  const next = pointless ? plan.length : at + (done ? 1 : 0);
+  const done = crash !== null || results[at]!.good >= tries;
+  const next = at + (done ? 1 : 0);
   return { running: next < plan.length, at: next, results };
 }
 
 /** `found` says whether results from before were there when the page opened. */
 export function report(progress: Progress, device: string, found: boolean): string {
   return [
-    'FIELD BOOK CRASH FINDER 2',
+    'FIELD BOOK CRASH FINDER 3',
     `Device: ${device}`,
     `Earlier results when opened: ${found ? 'found' : 'none'}`,
-    ...plan.map(({ name, tries }, i) => {
+    ...plan.map(({ name }, i) => {
       const { good, crash } = progress.results[i]!;
       if (crash !== null) return `${name}: CRASHED on try ${good + 1} (${crash})`;
       if (good >= tries) return `${name}: ${good} of ${tries} fine`;

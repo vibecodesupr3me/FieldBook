@@ -55,15 +55,14 @@ export interface Amounts {
 }
 
 /**
- * One change to how the engine talks to the graphics chip, for finding a crash.
- * None of them changes the picture.
- * - warm: use every program once, and wait for it, before the first stroke
- * - direct: read the wetness straight away instead of through a buffer
- * - halves: fill four textures at a time instead of seven
- * - wait: wait for the chip after every step
+ * One change to the engine, for finding a crash. Only `whole` keeps the picture as it is.
+ * - plainPaper: flat paper that the chip does not have to draw
+ * - noBrush: the water runs, but the brush is never drawn
+ * - noWater: the brush is drawn, but the water never runs
+ * - noMeasuring: never ask the chip which parts are still wet
  * - whole: draw the whole view each time instead of keeping the last one
  */
-export type Trial = 'warm' | 'direct' | 'halves' | 'wait' | 'whole';
+export type Trial = 'plainPaper' | 'noBrush' | 'noWater' | 'noMeasuring' | 'whole';
 
 export interface EngineOptions {
   /** Only for the crash finder. */
