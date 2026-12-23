@@ -85,7 +85,7 @@ interface WatercolorEngine {
 }
 ```
 
-`createEngine({ onProblem })` reports trouble in plain words, such as the phone taking back its graphics memory. `setTuning`, `advance`, `inspect` and `clear` exist for `/lab` and the tests.
+`createEngine({ onProblem })` reports trouble in plain words, such as the phone taking back its graphics memory. `setTuning`, `rest`, `wake`, `advance`, `inspect` and `clear` exist for `/lab` and the tests.
 
 The mixing area on screens 10 and 11 is a second, small engine on its own canvas, using the same code.
 
@@ -121,3 +121,4 @@ Record every stroke with its samples, brush and timing, plus a small picture at 
 - Spatter gets its drops from the stroke's number, so a recorded stroke lands the same way again.
 - Never do more than two steps in a frame. The first round 2 demos ran 16, and the Duo cut off the page's graphics (error 37442, context lost). After that the phone can refuse new graphics to the app. Demos now dry at the normal pace.
 - `/lab` draws no more pixels than the Duo has proven (2.8 million, 60 frames a second in round 1), so the full open screen gets about 2.1 per unit instead of 3. Raise it only after a clean run on the Duo.
+- Call `rest()` when the app goes to the background and `wake()` when it returns. iOS refuses graphics work from the background, and Safari may then refuse new graphics until it is quit. Never ask for a new context while hidden.

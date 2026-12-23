@@ -216,4 +216,50 @@ describe('the engine in a browser', () => {
     expect(steps.most).toBeLessThanOrEqual(2);
     await page.close();
   }, 60_000);
+
+  it('leaves the graphics alone in the background, and keeps the wet painting', async () => {
+    const page = await openEngine();
+    const result = await page.evaluate(async () => {
+      const proto = WebGL2RenderingContext.prototype;
+      const order: string[] = [];
+      for (const name of ['drawArraysInstanced', 'finish'] as const) {
+        const original = proto[name] as (...args: unknown[]) => void;
+        (proto as unknown as Record<string, unknown>)[name] = function (...args: unknown[]) {
+          order.push(name);
+          return original.apply(this, args);
+        };
+      }
+      const frames = async (count: number) => {
+        for (let i = 0; i < count; i += 1) await new Promise((r) => requestAnimationFrame(r));
+      };
+      const problems: string[] = [];
+      const engine = window.engineModule.createEngine({ onProblem: (text) => problems.push(text) });
+      const canvas = document.createElement('canvas');
+      await engine.start(canvas, { width: 160, height: 128, paper: 'cold' });
+      engine.resize(160, 128, 1);
+      engine.beginStroke(
+        { tool: 'brush', size: 60, mix: [{ paintId: 'teal', amount: 1 }], water: 1, load: 1 },
+        { x: 0, y: 0, tilt: 1, azimuth: 0, speed: 0, time: 0 },
+      );
+      engine.endStroke();
+      await frames(40);
+      engine.rest();
+      const last = order.at(-1);
+      const before = order.length;
+      await frames(20);
+      const during = order.length - before;
+      const wet = engine.wetness().anyWet;
+      engine.wake();
+      await frames(20);
+      const after = order.length - before;
+      // The graphics vanish in the background without a word.
+      engine.rest();
+      proto.isContextLost = () => true;
+      engine.wake();
+      return { last, during, wet, after, problems: problems.length };
+    });
+    expect(result).toMatchObject({ last: 'finish', during: 0, wet: true, problems: 1 });
+    expect(result.after).toBeGreaterThan(0);
+    await page.close();
+  }, 60_000);
 });

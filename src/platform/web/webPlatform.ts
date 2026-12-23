@@ -65,6 +65,31 @@ export const webPlatform: Platform = {
     };
   },
 
+  isInFront: () => !document.hidden,
+
+  onFrontChange(callback) {
+    // Losing focus comes first when the person swipes away, so stop then already.
+    // A touch also counts as being back, in case focus is never reported.
+    let inFront = !document.hidden;
+    const change = (now: boolean) => {
+      if (now === inFront) return;
+      inFront = now;
+      callback(now);
+    };
+    const away = () => change(false);
+    const back = () => change(!document.hidden);
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('blur', away);
+    window.addEventListener('focus', back);
+    window.addEventListener('pointerdown', back, true);
+    return () => {
+      document.removeEventListener('visibilitychange', back);
+      window.removeEventListener('blur', away);
+      window.removeEventListener('focus', back);
+      window.removeEventListener('pointerdown', back, true);
+    };
+  },
+
   onLeave(leave, comeBack) {
     const shown = (event: PageTransitionEvent) => {
       if (event.persisted) comeBack();
