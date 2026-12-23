@@ -5,10 +5,8 @@ const proven = 469 * 669 * 9;
 
 /**
  * Pixels per unit for the paper. The full open screen gets fewer than it could
- * show, until the Duo has proven it can take more. Each time the graphics were
- * lost lately halves the work, so a crash does not repeat itself.
+ * show, until the Duo has proven it can take more.
  */
-export function drawingRatio({ width, height }: Size, pixelRatio: number, timesLost: number) {
-  const most = proven / 2 ** Math.min(timesLost, 2);
-  return Math.min(pixelRatio, 3, Math.sqrt(most / Math.max(1, width * height)));
+export function drawingRatio({ width, height }: Size, pixelRatio: number) {
+  return Math.min(pixelRatio, 3, Math.sqrt(proven / Math.max(1, width * height)));
 }

@@ -101,10 +101,10 @@ describe('the engine in a browser', () => {
     const [one, two] = await Promise.all(pages.map((page) => page.evaluate(paintSomething)));
     // Not toBe: a failure would print the whole picture.
     expect(two === one).toBe(true);
-    await pages[0]!.evaluate(() => window.engine.clear());
-    const again = await pages[0]!.evaluate(paintSomething);
+    const third = await openEngine();
+    const again = await third.evaluate(paintSomething);
     expect(again === one).toBe(true);
-    await Promise.all(pages.map((page) => page.close()));
+    await Promise.all([...pages, third].map((page) => page.close()));
   }, 60_000);
 
   it('dries completely, keeps the picture and leaves nothing on the wet layer', async () => {
@@ -265,38 +265,12 @@ describe('the engine in a browser', () => {
     await page.close();
   }, 60_000);
 
-  it('asks for the graphics with the power setting it was given', async () => {
-    const page = await openEngine();
-    const result = await page.evaluate(async () => {
-      const asked: unknown[] = [];
-      const original = HTMLCanvasElement.prototype.getContext;
-      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: unknown[]) {
-        asked.push((args[1] as WebGLContextAttributes | undefined)?.powerPreference);
-        return (original as (...a: unknown[]) => unknown).apply(this, args);
-      } as typeof original;
-      for (const power of [undefined, 'low-power', 'high-performance'] as const) {
-        const engine = window.engineModule.createEngine({ power });
-        await engine.start(document.createElement('canvas'), { width: 64, height: 64, paper: 'cold' });
-        engine.stop();
-      }
-      return asked;
-    });
-    expect(result).toEqual(['default', 'low-power', 'high-performance']);
-    await page.close();
-  }, 60_000);
-
-  it('changes the paper on a new texture, never on one in use, and keeps none behind', async () => {
+  it('gives all its graphics memory back, and a new sheet looks like the first', async () => {
     const page = await openEngine();
     const result = await page.evaluate(async () => {
       const proto = WebGL2RenderingContext.prototype;
-      const copied: unknown[] = [];
       let textures = 0;
-      let targets = 0;
-      const { generateMipmap, createTexture, deleteTexture, createFramebuffer, deleteFramebuffer } = proto;
-      proto.generateMipmap = function (kind) {
-        copied.push(this.getParameter(this.TEXTURE_BINDING_2D));
-        return generateMipmap.call(this, kind);
-      };
+      const { createTexture, deleteTexture } = proto;
       proto.createTexture = function () {
         textures += 1;
         return createTexture.call(this);
@@ -305,40 +279,35 @@ describe('the engine in a browser', () => {
         textures -= 1;
         return deleteTexture.call(this, texture);
       };
-      proto.createFramebuffer = function () {
-        targets += 1;
-        return createFramebuffer.call(this);
-      };
-      proto.deleteFramebuffer = function (target) {
-        targets -= 1;
-        return deleteFramebuffer.call(this, target);
-      };
-      const stages: string[] = [];
-      const make = async (paper: 'cold' | 'rough', onStage?: (stage: string) => void) => {
+      const papers = ['rough', 'smooth', 'cold', 'rough'] as const;
+      const pictures: string[] = [];
+      const kept: number[] = [];
+      const lost: boolean[] = [];
+      for (const paper of papers) {
         const canvas = document.createElement('canvas');
-        const engine = window.engineModule.createEngine({ auto: false, onStage });
+        const engine = window.engineModule.createEngine({ auto: false });
         await engine.start(canvas, { width: 160, height: 128, paper });
         engine.resize(160, 128, 1);
-        return { canvas, engine };
-      };
-      const changed = await make('cold', (stage) => stages.push(stage));
-      const before = [textures, targets];
-      for (const paper of ['rough', 'smooth', 'cold', 'rough'] as const) changed.engine.clear(paper);
-      const after = [textures, targets];
-      const picture = changed.canvas.toDataURL();
-      const fresh = await make('rough');
-      return {
-        different: new Set(copied).size === copied.length,
-        before,
-        after,
-        stages: [...new Set(stages)],
-        same: picture === fresh.canvas.toDataURL(),
-      };
+        engine.beginStroke(
+          { tool: 'brush', size: 60, mix: [{ paintId: 'teal', amount: 1 }], water: 1, load: 1 },
+          { x: 0, y: 0, tilt: 1, azimuth: 0, speed: 0, time: 0 },
+        );
+        engine.endStroke();
+        engine.advance(40);
+        pictures.push(canvas.toDataURL());
+        engine.stop();
+        kept.push(textures);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        lost.push(canvas.getContext('webgl2')!.isContextLost());
+      }
+      return { kept, lost, repeats: pictures[0] === pictures[3], differs: pictures[0] !== pictures[1] };
     });
-    expect(result.different).toBe(true);
-    expect(result.after).toEqual(result.before);
-    expect(result.stages).toEqual(['drawn ok', 'smaller copies ok', 'new sheet ok', 'shown ok']);
-    expect(result.same).toBe(true);
+    expect(result).toEqual({
+      kept: [0, 0, 0, 0],
+      lost: [true, true, true, true],
+      repeats: true,
+      differs: true,
+    });
     await page.close();
   }, 60_000);
 });

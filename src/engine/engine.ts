@@ -136,8 +136,6 @@ const overlap = (a: Rect, width: number, height: number): Rect | null => {
 export function createEngine({
   auto = true,
   onProblem,
-  onStage,
-  power = 'default',
 }: EngineOptions = {}): WatercolorEngine {
   let gl!: WebGL2RenderingContext;
   let g!: Graphics;
@@ -568,8 +566,14 @@ export function createEngine({
     frame = 0;
     if (!running || resting || gl.isContextLost()) return;
     // Never pile up work. A phone that falls behind gets slower water instead.
-    if (recorder.behind(time) >= 2) {
+    const behind = recorder.behind(time);
+    if (behind >= 2) {
       schedule();
+      return;
+    }
+    if (!redrawAll && !busy()) {
+      lastFrame = 0;
+      if (behind > 0) schedule(); // only to see how long the last frame takes
       return;
     }
     // After a pause, such as the app being closed, paint time goes on from where it was.
@@ -590,8 +594,7 @@ export function createEngine({
       gl.flush();
     }
     redrawAll = false;
-    if (busy()) schedule();
-    else lastFrame = 0;
+    schedule();
   }
 
   function schedule() {
@@ -603,12 +606,7 @@ export function createEngine({
     schedule();
   }
 
-  /**
-   * Always on a new texture. Drawing over one already in use, and then making its
-   * smaller copies again, lost the graphics on the Duo each time.
-   */
   function makePaper() {
-    const old = paperTexture;
     paperTexture = makeTexture(gl, gl.RGBA16F, paperPixels, paperPixels, {
       filter: gl.LINEAR,
       wrap: gl.REPEAT,
@@ -623,23 +621,10 @@ export function createEngine({
     gl.uniform1f(program.at('pixels'), paperPixels);
     gl.uniform4fv(program.at('weights'), paperWeights[page.paper]);
     drawRects([{ x: 0, y: 0, width: 1, height: 1 }]);
-    if (old) stage('drawn');
     gl.bindTexture(gl.TEXTURE_2D, paperTexture);
     gl.generateMipmap(gl.TEXTURE_2D);
-    if (old) stage('smaller copies');
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.deleteFramebuffer(target);
-    if (!old) return;
-    gl.finish(); // nothing may still be using the old one
-    gl.deleteTexture(old);
-  }
-
-  /** Waits for the graphics chip, then tells how it went. */
-  function stage(name: string) {
-    if (!onStage) return;
-    gl.finish();
-    const error = gl.getError();
-    onStage(`${name} ${gl.isContextLost() || error ? `failed (${error})` : 'ok'}`);
   }
 
   function wipe() {
@@ -716,7 +701,7 @@ export function createEngine({
         depth: false,
         stencil: false,
         preserveDrawingBuffer: true, // so only the wet parts need drawing again
-        powerPreference: power,
+        powerPreference: 'default',
       });
       canvas.removeEventListener('webglcontextcreationerror', onRefused);
       // Usually passing: the browser is short of graphics memory or is recovering.
@@ -827,21 +812,6 @@ export function createEngine({
       refresh();
     },
 
-    clear(paper) {
-      if (!running) return;
-      if (paper && paper !== page.paper) {
-        page.paper = paper;
-        makePaper();
-        wipe();
-        stage('new sheet');
-        draw(null);
-        stage('shown');
-        return;
-      }
-      wipe();
-      refresh();
-    },
-
     workReport: () => recorder.report(performance.now()),
 
     advance(count) {
@@ -895,9 +865,23 @@ export function createEngine({
     },
 
     stop() {
+      const wasRunning = running;
       running = false;
       cancelAnimationFrame(frame);
       canvas?.removeEventListener('webglcontextlost', onLost);
+      if (wasRunning && !gl.isContextLost()) {
+        // Give the memory back at once, so the next sheet does not need it twice.
+        gl.finish();
+        recorder.settled();
+        const { sets, before, now, finished, scratch, summary: small } = g;
+        for (const texture of [
+          ...sets.flatMap((set) => set.textures),
+          ...[before, now, finished, scratch, small].map((picture) => picture.texture),
+          paperTexture,
+        ]) {
+          gl.deleteTexture(texture);
+        }
+      }
       gl?.getExtension('WEBGL_lose_context')?.loseContext();
     },
   };
