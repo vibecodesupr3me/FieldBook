@@ -15,7 +15,7 @@ let browser: Awaited<ReturnType<typeof startBrowser>>;
 
 beforeAll(async () => {
   browser = await startBrowser();
-}, 60_000);
+});
 
 afterAll(() => browser?.close());
 
@@ -215,7 +215,7 @@ describe('bringing a painting back', () => {
     expect(result.ahead).toBeGreaterThan(0);
     expect(result.mostAgain).toBeGreaterThan(0);
     await page.close();
-  }, 120_000);
+  });
 
   it('ends a stroke that was cut off, and comes back the same a second time', async () => {
     const page = await openPage();
@@ -248,7 +248,7 @@ describe('bringing a painting back', () => {
     expect(result.actions).toEqual(['begin', 'add', 'add', 'add', 'add']);
     expect(result).toMatchObject({ ended: 'end', same: true, wet: true });
     await page.close();
-  }, 60_000);
+  });
 
   it('says so when a painting cannot be put back, and stores nothing over it', async () => {
     const page = await openPage();
@@ -277,7 +277,7 @@ describe('bringing a painting back', () => {
     });
     expect(result).toEqual({ failed: true, deeds: [], copies: 0 });
     await page.close();
-  }, 60_000);
+  });
 
   it('takes at most two steps in a frame, shows plain paper, and keeps strokes made meanwhile', async () => {
     const page = await openPage();
@@ -339,5 +339,5 @@ describe('bringing a painting back', () => {
     // Not written down again while coming back, and the new stroke comes after all that.
     expect(result.after).toEqual([['begin', result.steps], ['end', result.steps]]);
     await page.close();
-  }, 60_000);
+  });
 });

@@ -42,5 +42,11 @@ export default defineConfig({
       input: { home: file('./index.html'), check: file('./check/index.html'), lab: file('./lab/index.html') },
     },
   },
-  test: { include: ['tests/**/*.test.ts'] },
+  test: {
+    include: ['tests/**/*.test.ts'],
+    // Only to catch what never ends. The browser tests do graphics in software, and GitHub's
+    // computers can be four times slower than others.
+    testTimeout: 300_000,
+    hookTimeout: 60_000,
+  },
 });
