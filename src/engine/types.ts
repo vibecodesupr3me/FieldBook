@@ -1,7 +1,7 @@
 // The part of the contract in docs/ENGINE.md that is built so far.
 
 export type PaperKind = 'smooth' | 'cold' | 'rough';
-export type Tool = 'brush' | 'water';
+export type Tool = 'brush' | 'water' | 'lift' | 'spatter';
 
 export interface PenSample {
   /** Page units from the centre of the page, so a growing page moves nothing. */
@@ -34,17 +34,12 @@ export interface WetSummary {
 export interface Tuning {
   /** How dark the rim of a drying wash gets. 0 none, 1 strong. */
   edge: number;
+  /** How strongly the paper shows in dry paint. 1 is normal for the paper. */
+  grain: number;
   /** How much a leaning Pencil widens the brush. 0 not at all, 1 fully. */
   tiltWidth: number;
   /** Speed, in page units per second, at which the brush starts to skip. */
   drySpeed: number;
-}
-
-export interface Timing {
-  /** Milliseconds for one step of the water, with the current wet area. */
-  step: number;
-  /** Milliseconds to draw the whole canvas. */
-  draw: number;
 }
 
 /** What is on the wet layer, for tests. */
@@ -81,12 +76,16 @@ export interface WatercolorEngine {
   /** 1 dries a full wash in about a minute, 2 in half that. */
   setDryingSpeed(multiplier: number): void;
   setTuning(tuning: Partial<Tuning>): void;
+  /** Everything wet dries where it is. */
+  dryNow(): void;
   wetness(): WetSummary;
-  clear(): void;
+  /** Three bands over the picture: shiny, damp, nearly dry. */
+  showWetMap(on: boolean): void;
+  /** A new sheet, on another paper if one is given. */
+  clear(paper?: PaperKind): void;
 
   /** Moves the paint on by this many steps, 60 to a second. */
   advance(steps: number): void;
-  measure(): Timing;
   inspect(): Amounts;
   stop(): void;
 }

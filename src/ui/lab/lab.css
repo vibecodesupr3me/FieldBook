@@ -44,7 +44,7 @@
 
 .lab-settings {
   min-height: 0;
-  max-height: 300px;
+  max-height: 250px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -62,9 +62,24 @@
   accent-color: var(--ink);
 }
 
+.lab-settings h2 {
+  margin: 12px 0 4px;
+  font-size: 15px;
+}
+
+.lab-settings h2:first-child {
+  margin-top: 0;
+}
+
+.lab-settings p {
+  margin-bottom: 8px;
+}
+
 .lab-tray {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  justify-items: center;
+  gap: 8px 0;
 }
 
 .lab-paint {
@@ -89,16 +104,29 @@
 .lab-actions {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
+  gap: 6px;
+}
+
+.lab-actions.two {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.lab-actions.four {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.lab .lab-show {
+  background: var(--light);
+  position: absolute;
+  left: 14px;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  min-width: 80px;
 }
 
 .lab .pill {
   padding: 0 6px;
   background: #fff;
-}
-
-.lab .pill.lab-water {
-  background: #cfe6ee;
+  white-space: nowrap;
 }
 
 .lab .pill[aria-pressed='true'] {
@@ -111,5 +139,9 @@
   .lab-panel {
     right: auto;
     width: min(360px, calc(50% - 38px));
+  }
+
+  .lab-settings {
+    max-height: none;
   }
 }

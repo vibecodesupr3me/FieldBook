@@ -35,8 +35,6 @@ vec3 layerOver(vec4 a, vec4 b, vec4 c, vec3 below) {
 }`;
 
 const grain = `
-// Paint edges follow the paper, which also hides the grid of cells.
-vec2 fibres(vec4 bump) { return clamp(bump.yz * 3.0, -0.8, 0.8); }
 uniform vec4 grains[3];
 uniform float grainStrength;
 // More paint shows in the dips. Only multiplies, so a wash can be made
@@ -71,9 +69,9 @@ float bumps(vec2 uv, int n) {
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 float height(vec2 uv) {
-  float h = weights.x * bumps(uv, int(period / 7.0))
-          + weights.y * bumps(uv + 0.37, int(period / 3.6))
-          + weights.z * bumps(uv + 0.71, int(period / 1.7));
+  float h = weights.x * bumps(uv, int(period / 5.0))
+          + weights.y * bumps(uv + 0.37, int(period / 2.4))
+          + weights.z * bumps(uv + 0.71, int(period / 1.2));
   return 0.5 + 0.5 * tanh(h * weights.w);
 }
 void main() {
@@ -104,7 +102,7 @@ uniform vec2 size;
 out vec2 at;
 flat out vec3 a; flat out vec3 b; flat out vec3 loadA; flat out vec3 loadB;
 void main() {
-  float reach = max(from.z, to.z) * 1.25 + 4.0;
+  float reach = max(from.z, to.z) * 1.6 + 4.0;
   vec2 low = min(from.xy, to.xy) - reach, high = max(from.xy, to.xy) + reach;
   at = mix(low, high, vec2(gl_VertexID & 1, gl_VertexID >> 1));
   a = from; b = to; loadA = fromLoad; loadB = toLoad;
@@ -116,6 +114,8 @@ in vec2 at;
 flat in vec3 a; flat in vec3 b; flat in vec3 loadA; flat in vec3 loadB;
 uniform sampler2D W;
 uniform float seed;
+uniform float soft;     // 1 for lifting, which has no crisp edge
+uniform float ragged;   // 1 for clean water, whose drops never land as neat circles
 out vec4 result;
 float hash(vec2 p) {
   uvec2 q = uvec2(ivec2(p) + 32768) * uvec2(1597334673u, 3812015801u);
@@ -135,13 +135,14 @@ void main() {
   float radius = mix(a.z, b.z, t);
   vec3 load = mix(loadA, loadB, t);           // water, paint, dryness
   // Hand-made edges: a broad wobble and a small one.
-  float wobble = noise(at / 17.0) * min(radius * 0.22, 5.0) + noise(at / 5.0) * min(radius * 0.2, 2.2);
-  float inside = smoothstep(-0.6, 0.8, radius + wobble - distance(at, a.xy + along * t));
+  float wobble = noise(at / 19.0) * min(radius * 0.3, 8.0) + noise(at / 7.0) * min(radius * 0.25, 3.5);
+  wobble += ragged * radius * (0.45 * noise(at / 13.0) + 0.3 * noise(at / 5.5));
+  float inside = smoothstep(-0.6 - soft * radius * 0.5, 0.8 + soft * radius * 0.3, radius + wobble - distance(at, a.xy + along * t));
   float height = texelFetch(W, ivec2(at), 0).w;
   float skip = mix(-0.4, 0.46, load.z);
-  inside *= smoothstep(skip, skip + 0.2, height);
+  inside *= smoothstep(skip, skip + 0.08, height);
   // A brush never lays paint perfectly evenly.
-  load.y *= 1.0 + 0.7 * noise(at / 41.0) + 0.35 * noise(at / 19.0);
+  load.y *= max(0.15, 1.0 + 1.1 * noise(at / 47.0) + 0.6 * noise(at / 21.0));
   result = vec4(load.xy * inside, 0.0, 0.0);
 }`;
 
@@ -158,6 +159,7 @@ uniform vec4 grains[3];
 uniform vec4 stains[3];
 uniform float evaporate, dampening, edge, soak;
 uniform uint stepNumber;
+uniform bool lifting;
 ${outputs}
 
 uint seed;
@@ -178,8 +180,8 @@ vec4 keep(vec4 v, uint salt) {
 // Part of the water in a that runs to b during this step.
 float flow(vec4 a, vec4 b) {
   float drop = (a.x + 0.035 * a.w) - (b.x + 0.035 * b.w);
-  // Dry paper holds water back until it piles up.
-  float open = b.y > 0.0 ? 1.0 : 0.25 * smoothstep(1.7, 2.6, a.x + 0.5 * (0.5 - b.w));
+  // Dry and nearly dry paper holds water back until it piles up.
+  float open = max(smoothstep(0.1, 0.6, b.y), 0.25 * smoothstep(1.7, 2.6, a.x + 0.5 * (0.5 - b.w)));
   // Deep water must not slosh back and forth between cells.
   return clamp(0.18 * drop / max(1.0, a.x), 0.0, 0.15) * open;
 }
@@ -216,10 +218,21 @@ void main() {
   p1 = p1 * (1.0 - paintLeaving) + in1;
   p2 = p2 * (1.0 - paintLeaving) + in2;
 
+  vec4 d0 = texelFetch(D0, c, 0), d1 = texelFetch(D1, c, 0), d2 = texelFetch(D2, c, 0);
   vec2 fresh = max(texelFetch(now, c, 0).xy - texelFetch(before, c, 0).xy, vec2(0.0));
   float water = me.x * (1.0 - leaving) + arriving;
   // A wet page takes less from the brush.
-  water = min(water + fresh.x * mix(1.0, soak, min(water, 1.0)), 4.0);
+  if (lifting) {
+    // A thirsty brush: most of what floats, some of what has settled.
+    vec2 pressed = 1.0 - 0.9 * vec2(texelFetch(now, c, 0).x, texelFetch(before, c, 0).x);
+    float left = pressed.x / pressed.y;
+    water *= left; p0 *= left; p1 *= left; p2 *= left;
+    d0 *= mix(vec4(left), vec4(1.0), stains[0] * 0.6);
+    d1 *= mix(vec4(left), vec4(1.0), stains[1] * 0.6);
+    d2 *= mix(vec4(left), vec4(1.0), stains[2] * 0.6);
+  } else {
+    water = min(water + fresh.x * mix(1.0, soak, min(water, 1.0)), 4.0);
+  }
   p0 += fresh.y * mixture[0]; p1 += fresh.y * mixture[1]; p2 += fresh.y * mixture[2];
 
   // The rim dries first, so water keeps flowing there and leaves its paint.
@@ -227,7 +240,6 @@ void main() {
   water = max(0.0, water - evaporate * (1.0 + edge * rim * rim));
   float damp = water > 0.005 ? 1.0 : max(0.0, me.y - dampening);
 
-  vec4 d0 = texelFetch(D0, c, 0), d1 = texelFetch(D1, c, 0), d2 = texelFetch(D2, c, 0);
   float shallow = 1.0 - smoothstep(0.0, 0.2, water);
   float dip = 0.5 - me.w;
   float settle = 0.0004 + 0.03 * shallow * shallow;
@@ -244,7 +256,7 @@ void main() {
   if (damp <= 0.0 && middle < 0.02) middle = 0.0;
   vec4 water4 = keep(vec4(water, damp, middle, 0.0), 0u);
   water4.w = me.w;
-  bool wet = damp > 0.0 || me.y > 0.0;
+  bool wet = damp > 0.0 || me.y > 0.0 || lifting;
   #define STORE(x, old, salt) (wet ? keep(x, salt) : old)
   RESULTS
 }`;
@@ -301,16 +313,18 @@ void main() {
   vec3 under = texelFetch(below, ivec2(gl_FragCoord.xy - corner), 0).rgb;
   vec2 page = gl_FragCoord.xy / detail;
   vec4 bump = textureLod(paper, page / period, 0.0);
-  vec2 at = (page + fibres(bump)) / cell - 0.5;
-  ivec2 base = ivec2(floor(at));
-  vec2 f = fract(at);
+  // The same smoothing as \`smoothed\` in the view, written out so wet cells can be left out.
+  ivec2 base = ivec2(floor(page / cell));
+  vec2 f = page / cell - vec2(base) - 0.5;
+  vec2 share[3] = vec2[3](0.5 * (0.5 - f) * (0.5 - f), 0.75 - f * f, 0.5 * (0.5 + f) * (0.5 + f));
+  ivec2 last = textureSize(W, 0) - 1;
   vec4 a = vec4(0.0), b = vec4(0.0), c = vec4(0.0);
-  for (int i = 0; i < 4; i++) {
-    ivec2 o = ivec2(i & 1, i >> 1), at4 = base + o;
-    if (at4.x < int(block.x) || at4.y < int(block.y) || at4.x >= int(block.z) || at4.y >= int(block.w)) continue;
-    if (texelFetch(W, at4, 0).y > 0.0) continue;
-    float share = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
-    a += share * texelFetch(D0, at4, 0); b += share * texelFetch(D1, at4, 0); c += share * texelFetch(D2, at4, 0);
+  for (int y = 0; y < 3; y++) for (int x = 0; x < 3; x++) {
+    ivec2 o = clamp(base + ivec2(x, y) - 1, ivec2(0), last);
+    if (o.x < int(block.x) || o.y < int(block.y) || o.x >= int(block.z) || o.y >= int(block.w)) continue;
+    if (texelFetch(W, o, 0).y > 0.0) continue;
+    float part = share[x].x * share[y].y;
+    a += part * texelFetch(D0, o, 0); b += part * texelFetch(D1, o, 0); c += part * texelFetch(D2, o, 0);
   }
   result = vec4(layerOver(settled(a, 0, bump.x), settled(b, 1, bump.x), settled(c, 2, bump.x), under), 1.0);
 }`;
@@ -324,31 +338,66 @@ void main() {
   a = vec4(0.0); b = vec4(0.0); c = vec4(0.0);
 }`;
 
+/** The Lift brush on dry, finished paint: thins it, which keeps its hue. */
+export const fadeFragment = `${head}
+uniform sampler2D before, now;
+uniform sampler2D below;   // a copy of the finished picture here
+uniform vec2 corner;       // where that copy starts
+uniform vec3 paperColor;
+uniform float detail, cell;
+out vec4 result;
+void main() {
+  vec2 uv = gl_FragCoord.xy / detail / cell / vec2(textureSize(now, 0));
+  vec2 pressed = 1.0 - 0.7 * vec2(texture(now, uv).x, texture(before, uv).x);
+  vec3 color = texelFetch(below, ivec2(gl_FragCoord.xy - corner), 0).rgb;
+  vec3 thinned = paperColor * pow(max(color / paperColor, vec3(1e-4)), vec3(pressed.x / pressed.y));
+  result = vec4(thinned, 1.0);
+}`;
+
 export const viewFragment = `${head}
 uniform sampler2D W, P0, P1, P2, D0, D1, D2, paper, finished;
 uniform vec2 canvas, middle, pageSize;
 uniform float scale, cell, period;     // canvas pixels per page unit
 uniform vec3 desk;
+uniform bool wetMap;
 out vec4 result;
 ${kubelkaMunk}
 ${grain}
+// Plain smoothing shows the grid along edges. This blends three cells each way.
+vec4 smoothed(sampler2D image, vec2 at) {
+  vec2 size = vec2(textureSize(image, 0)), q = fract(at);
+  vec2 reach = q * (q - 1.0) + 0.5;
+  vec4 box = vec4(at - reach, at + reach) / size.xyxy;
+  return 0.25 * (texture(image, box.xy) + texture(image, box.zy) + texture(image, box.xw) + texture(image, box.zw));
+}
+// Three bands: shiny, damp, nearly dry. The limits match what the paint does there.
+vec3 bands(vec3 color, vec4 w) {
+  color = mix(vec3(0.97), mix(color, vec3(dot(color, vec3(0.21, 0.72, 0.07))), 0.85), 0.55);
+  float wet = w.x + w.y, line = fwidth(wet) * 1.2 + 1e-4;
+  vec4 tint = wet > 1.25 ? vec4(0.078, 0.329, 0.839, 0.92)
+    : wet > 0.5 ? vec4(0.357, 0.549, 0.922, 0.8)
+    : wet > 0.03 ? vec4(0.706, 0.796, 0.969, 0.75) : vec4(0.0);
+  color = mix(color, tint.rgb, tint.a);
+  float edge = min(min(abs(wet - 1.25), abs(wet - 0.5)), abs(wet - 0.03));
+  return mix(color, vec3(1.0), 0.8 * (1.0 - smoothstep(0.0, line, edge)));
+}
 void main() {
   vec2 screen = vec2(gl_FragCoord.x, canvas.y - gl_FragCoord.y);
   vec2 page = (screen - canvas * 0.5) / scale + middle + pageSize * 0.5;
   if (any(lessThan(page, vec2(0.0))) || any(greaterThan(page, pageSize))) { result = vec4(desk, 1.0); return; }
   vec4 bump = texture(paper, page / period);
-  vec2 uv = (page + fibres(bump)) / pageSize;
-  // W is read with smoothing, so this is a soft version of the wet area.
-  vec4 w = texture(W, uv);
+  vec2 cells = page / cell;
+  vec4 w = smoothed(W, cells);
   vec3 color = texture(finished, page / pageSize).rgb;
-  vec4 a = texture(P0, uv) + settled(texture(D0, uv), 0, bump.x);
-  vec4 b = texture(P1, uv) + settled(texture(D1, uv), 1, bump.x);
-  vec4 c = texture(P2, uv) + settled(texture(D2, uv), 2, bump.x);
+  vec4 a = smoothed(P0, cells) + settled(smoothed(D0, cells), 0, bump.x);
+  vec4 b = smoothed(P1, cells) + settled(smoothed(D1, cells), 1, bump.x);
+  vec4 c = smoothed(P2, cells) + settled(smoothed(D2, cells), 2, bump.x);
   color = layerOver(a, b, c, color);
   // Light from the top left. Standing water hides the texture and shines a little.
   float film = smoothstep(0.05, 0.7, w.x);
-  color *= 1.0 + dot(bump.yz, vec2(0.10, 0.10)) * (1.0 - 0.6 * film);
+  color *= 1.0 + dot(bump.yz, vec2(0.05)) * (1.0 - 0.6 * film);
   color *= 1.0 - 0.05 * film;
   color = clamp(color, 0.0, 1.0);
-  result = vec4(mix(color * 12.92, 1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, color)), 1.0);
+  color = mix(color * 12.92, 1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, color));
+  result = vec4(wetMap ? bands(color, w) : color, 1.0);
 }`;

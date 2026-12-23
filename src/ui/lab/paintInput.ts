@@ -9,7 +9,8 @@ const pencilKey = 'field-book.pencil';
 export function connectInput(
   canvas: HTMLCanvasElement,
   engine: WatercolorEngine,
-  brush: () => BrushState,
+  /** Null while the page paints by itself. */
+  brush: () => BrushState | null,
   onPainting: (painting: boolean) => void,
 ): () => void {
   let activeId: number | null = null;
@@ -36,6 +37,8 @@ export function connectInput(
       platform.storage.write(pencilKey, 'yes');
     }
     if (event.pointerType === 'touch' && pencilSeen) return;
+    const state = brush();
+    if (!state) return;
     if (activeId !== null) {
       if (!isPen) return;
       engine.endStroke(); // the Pencil takes over from a palm that landed first
@@ -43,7 +46,7 @@ export function connectInput(
     activeId = event.pointerId;
     canvas.setPointerCapture(event.pointerId);
     maker = new SampleMaker();
-    engine.beginStroke(brush(), maker.next(toRaw(event, canvas.getBoundingClientRect())));
+    engine.beginStroke(state, maker.next(toRaw(event, canvas.getBoundingClientRect())));
     onPainting(true);
   };
 

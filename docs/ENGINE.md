@@ -24,7 +24,7 @@ A starting point, not an order. If something better fits the phone, explain why 
 - Keep three layers, as in the well-known 1997 paper "Computer-Generated Watercolor" by Curtis and others: water moving over the paper, paint settling on and lifting off it, and water soaking through it.
 - **Mix colors like paint, not light.** Give each paint its own absorption and scattering values (Kubelka-Munk), in a data file. Yellow and Cerulean must make green. Violet and Yellow must make a muted neutral, not grey light.
 - **Track wet paint per pigment.** Nine paints is the most a page can have active, which fits in three four-channel textures. When an area dries, combine it into one finished color layer. Glazes can then stack without limit.
-- If a paint is taken out of the tray while some is still wet, keep its channel until that paint dries. Three textures hold twelve channels, so nine paints leave three spare for this.
+- Three textures hold twelve channels and the paint box holds twelve paints, so each paint keeps its own channel and taking one out of the tray changes nothing. A thirteenth paint will need channels to be shared: keep a paint's channel until it dries.
 - Simulate only the parts of the page that are wet. When everything is dry, stop completely to save battery.
 - Use a fixed time step, so the same strokes give the same result.
 - Check for the texture formats it needs, and show a plain message if the device lacks them.
@@ -61,7 +61,6 @@ interface WetSummary {
 
 interface WatercolorEngine {
   start(canvas: HTMLCanvasElement, page: { width: number; height: number; paper: PaperKind }): Promise<void>;
-  setPaints(paintIds: string[]): void;               // at most nine
   growPage(width: number, height: number): void;     // the phone was opened; keeps the painting centered, never shrinks a side
   resize(width: number, height: number, pixelRatio: number): void; // the canvas changed size; never touches the painting
   setView(view: { x: number; y: number; zoom: number }): void;
@@ -86,7 +85,7 @@ interface WatercolorEngine {
 }
 ```
 
-`createEngine({ onProblem })` reports trouble in plain words, such as the phone taking back its graphics memory. `setTuning`, `measure`, `advance` and `inspect` exist for `/lab` and the tests.
+`createEngine({ onProblem })` reports trouble in plain words, such as the phone taking back its graphics memory. `setTuning`, `advance`, `inspect` and `clear` exist for `/lab` and the tests.
 
 The mixing area on screens 10 and 11 is a second, small engine on its own canvas, using the same code.
 
@@ -117,3 +116,6 @@ Record every stroke with its samples, brush and timing, plus a small picture at 
 - Every 30 steps the engine checks which tiles are wet, and only works on those. Dry paint joins the finished picture one block at a time.
 - Drying is about 60 seconds for a full wash (owner's choice). Paint time stops while the app is closed.
 - The tests run the engine in Chrome with software graphics (`tests/engine.browser.test.ts`).
+- The wet map's bands follow what paint does there: color runs above a quarter of a normal coat of water, edges go soft down to half damp, and below that new strokes stay crisp.
+- Lift takes most of the floating paint, some of the settled paint (less of a staining one), and thins dry paint without changing its hue.
+- Spatter gets its drops from the stroke's number, so a recorded stroke lands the same way again.

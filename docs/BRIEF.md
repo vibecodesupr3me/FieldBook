@@ -35,6 +35,11 @@ The paint should behave like watercolor: it flows, blooms, dries, and layers. Th
 - The open height is not constant. It was 669 when recorded, but a later screenshot shows 587, with an empty band of 82 across the top. After closing the app fully and starting it with the phone open, the height was 669 again and the band was gone, so it seems to appear only in a page that has been through folding. The cause is **not known**. Layouts must work at both heights.
 - WebGL2 works, with drawing to 16-bit and 32-bit float textures, filtering and blending. Largest texture 16384. The graphics context was not lost when folding.
 
+### Measured on the Duo in Phase 1, round 1
+
+- Painting: 61 frames a second, slowest frame 18 ms. Whole page wet: 60 frames a second, slowest 36 ms.
+- The usable size was 469 x 669 during this test, which is neither the closed size nor the open one. How the phone was held is **not known**. The canvas covered about half of the open screen, so speed on the full open screen is still to be measured.
+
 ### What happens when the phone opens or closes
 
 - Closed to open: the page grows. The painting stays the same physical size and stays centered, and blank paper is added around it.
