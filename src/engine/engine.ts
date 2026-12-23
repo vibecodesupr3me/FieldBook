@@ -36,8 +36,9 @@ const grainStrengths: Record<PaperKind, number> = { smooth: 0.15, cold: 0.45, ro
 const paperColor = [252, 251, 248].map(toLinear);
 const deskColor = [241 / 255, 243 / 255, 244 / 255] as const;
 
+const refusedMessage = 'The phone would not lend its graphics memory just now.';
 const lostMessage =
-  'The phone took back its graphics memory, so this painting is gone. Close the page and open it again.';
+  'The phone took back its graphics memory, so this painting is gone.';
 
 interface Set {
   textures: WebGLTexture[]; // W, P0-2, D0-2
@@ -645,6 +646,11 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
   return {
     async start(target, { width, height, paper }) {
       canvas = target;
+      let refusal = '';
+      const onRefused = (event: Event) => {
+        refusal = (event as WebGLContextEvent).statusMessage;
+      };
+      canvas.addEventListener('webglcontextcreationerror', onRefused);
       const context = canvas.getContext('webgl2', {
         alpha: false,
         antialias: false,
@@ -653,9 +659,16 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
         preserveDrawingBuffer: true, // so only the wet parts need drawing again
         powerPreference: 'high-performance',
       });
-      if (!context || !context.getExtension('EXT_color_buffer_float')) {
+      canvas.removeEventListener('webglcontextcreationerror', onRefused);
+      // Usually passing: the browser is short of graphics memory or is recovering.
+      if (!context) throw new GraphicsProblem(refusedMessage, `no context. ${refusal}`);
+      if (context.isContextLost()) {
+        throw new GraphicsProblem(refusedMessage, `context lost at once, error ${context.getError()}`);
+      }
+      if (!context.getExtension('EXT_color_buffer_float')) {
         throw new GraphicsProblem(
           'This browser cannot run the watercolor. It needs a recent phone or computer.',
+          'no EXT_color_buffer_float',
         );
       }
       gl = context;

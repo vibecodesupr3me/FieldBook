@@ -65,6 +65,18 @@ export const webPlatform: Platform = {
     };
   },
 
+  onLeave(leave, comeBack) {
+    const shown = (event: PageTransitionEvent) => {
+      if (event.persisted) comeBack();
+    };
+    window.addEventListener('pagehide', leave);
+    window.addEventListener('pageshow', shown);
+    return () => {
+      window.removeEventListener('pagehide', leave);
+      window.removeEventListener('pageshow', shown);
+    };
+  },
+
   probeGraphics,
 
   storage: {

@@ -32,10 +32,17 @@ export function probeGraphics(): GraphicsProbe {
     };
   }
 
+  // Browsers keep a page they have left in memory. Hand the graphics back.
+  let left = false;
+  window.addEventListener('pagehide', () => {
+    left = true;
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+  });
+
   let lost = 0;
   canvas.addEventListener('webglcontextlost', (event) => {
     event.preventDefault(); // lets the browser restore it, so a second loss is counted too
-    lost += 1;
+    if (!left) lost += 1;
   });
 
   // Asking for an extension also switches it on, so these come before the texture tests.

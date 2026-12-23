@@ -46,6 +46,11 @@ export interface Platform {
   fold(): FoldInfo;
   /** Calls back when the size, rotation or fold changes. Returns a stop function. */
   onScreenChange(callback: () => void): () => void;
+  /**
+   * The person went to another page, and came back to this one still in memory.
+   * Closing the app does not count. Returns a stop function.
+   */
+  onLeave(leave: () => void, comeBack: () => void): () => void;
   probeGraphics(): GraphicsProbe;
   storage: {
     read(key: string): string | null;

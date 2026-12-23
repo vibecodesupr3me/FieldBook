@@ -1,6 +1,14 @@
 // Small helpers around WebGL2.
 
-export class GraphicsProblem extends Error {}
+/** The message is for the person; the detail says what the browser reported. */
+export class GraphicsProblem extends Error {
+  constructor(
+    message: string,
+    readonly detail = '',
+  ) {
+    super(message);
+  }
+}
 
 export type Rect = { x: number; y: number; width: number; height: number };
 
