@@ -35,13 +35,12 @@ describe('the lab log', () => {
 });
 
 describe('the drawing size', () => {
-  it('never draws more than the Duo has proven, and less after a crash', () => {
+  it('never draws more than the Duo has proven', () => {
     const open = { width: 951, height: 669 };
     const pixels = (ratio: number) => open.width * open.height * ratio ** 2;
-    expect(drawingRatio({ width: 466, height: 669 }, 3, 0)).toBe(3);
-    expect(pixels(drawingRatio(open, 3, 0))).toBeLessThanOrEqual(2_824_000);
-    expect(drawingRatio(open, 3, 0)).toBeGreaterThan(2);
-    expect(pixels(drawingRatio(open, 3, 1))).toBeCloseTo(pixels(drawingRatio(open, 3, 0)) / 2, 0);
-    expect(drawingRatio(open, 1, 0)).toBe(1);
+    expect(drawingRatio({ width: 466, height: 669 }, 3)).toBe(3);
+    expect(pixels(drawingRatio(open, 3))).toBeLessThanOrEqual(2_824_000);
+    expect(drawingRatio(open, 3)).toBeGreaterThan(2);
+    expect(drawingRatio(open, 1)).toBe(1);
   });
 });

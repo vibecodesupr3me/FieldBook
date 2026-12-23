@@ -59,16 +59,12 @@ export interface EngineOptions {
   auto?: boolean;
   /** Something the person must be told, in plain words. */
   onProblem?(message: string): void;
-  /** For the lab's log: how each stage of changing the paper went. Slows that change a little. */
-  onStage?(stage: string): void;
-  /**
-   * The power setting to ask the browser for. On a phone they all mean the same
-   * chip, but Safari keeps one connection for each, and once one has failed it
-   * stays dead until Safari is closed. After a refusal, try another.
-   */
-  power?: WebGLPowerPreference;
 }
 
+/**
+ * One engine paints one sheet. For a new sheet, stop it and start another one on
+ * a new canvas: wiping a used page made the Duo lose its graphics soon after.
+ */
 export interface WatercolorEngine {
   start(
     canvas: HTMLCanvasElement,
@@ -91,8 +87,6 @@ export interface WatercolorEngine {
   wetness(): WetSummary;
   /** Three bands over the picture: shiny, damp, nearly dry. */
   showWetMap(on: boolean): void;
-  /** A new sheet, on another paper if one is given. */
-  clear(paper?: PaperKind): void;
 
   /**
    * Call when the app goes to the background: finishes the work in hand, then

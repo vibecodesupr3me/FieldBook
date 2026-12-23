@@ -35,9 +35,6 @@ const papers: [PaperKind, string][] = [
 /** Waits before asking the phone for graphics memory again, in milliseconds. */
 const asking = 'Waiting for the phone to lend its graphics. This can take ten seconds.';
 const patience = [100, 100, 1500, 1500, 3000];
-/** Taken in turn, because Safari can refuse one and still grant another. */
-const powers = ['default', 'high-performance', 'low-power'] as const;
-let asked = 0;
 const log = new LabLog(platform.storage);
 const swatches = import.meta.glob<string>('../../../design/assets/swatch-*.webp', {
   eager: true,
@@ -64,6 +61,7 @@ export function LabPage() {
   // For the log: what was going on when something went wrong.
   const doing = useRef('painting');
   const sheetTime = useRef(0);
+  const sheetReady = useRef<((engine: WatercolorEngine) => void) | null>(null);
   const triesLeft = useRef([...patience]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('Dry');
@@ -91,11 +89,20 @@ export function LabPage() {
     });
   };
 
+  /** A new sheet is a new engine on a new canvas, just like opening the page. */
+  const freshSheet = (kind: PaperKind = paper) =>
+    new Promise<WatercolorEngine>((resolve) => {
+      sheetReady.current = resolve;
+      sheetTime.current = performance.now();
+      triesLeft.current = [...patience];
+      setProblem(null);
+      setPaper(kind);
+      setSheet((n) => n + 1);
+    });
+
   const startAgain = () => {
-    triesLeft.current = [...patience];
-    setProblem(null);
     setBusy(false);
-    setSheet((n) => n + 1);
+    void freshSheet();
   };
 
   useEffect(
@@ -113,10 +120,7 @@ export function LabPage() {
     let strokes = 0;
     let cameBack = 0;
     let strokeTime = 0;
-    const power = powers[asked % powers.length]!;
     const engine = createEngine({
-      power,
-      onStage: (stage) => log.add(`  ${stage}`),
       onProblem: (message) => {
         gone = true;
         const now = performance.now();
@@ -134,10 +138,9 @@ export function LabPage() {
     let frame = 0;
     let disconnect = () => {};
     const started = performance.now();
-    const lost = log.all().filter((line) => line.includes('lost during')).length;
     const fit = () => {
       const { clientWidth: width, clientHeight: height } = canvas;
-      const ratio = drawingRatio({ width, height }, window.devicePixelRatio, lost);
+      const ratio = drawingRatio({ width, height }, window.devicePixelRatio);
       log.add(`paper ${width} x ${height} at ${ratio.toFixed(2)}`);
       engine.resize(width, height, ratio);
     };
@@ -176,12 +179,11 @@ export function LabPage() {
       .then(() => {
         stopWaiting();
         if (left) throw new Error('left');
-        asked += 1; // so the next try, also after a loss, uses another setting
         return engine.start(canvas, { ...page, paper });
       })
       .then(() => {
         if (left) return;
-        log.add(`graphics granted (${power})`);
+        log.add(`graphics granted, ${paper} paper`);
         engineRef.current = engine;
         setMessage((now) => (now === asking ? hint : now));
         applySettings(engine);
@@ -190,6 +192,8 @@ export function LabPage() {
         fitted = `${canvas.clientWidth} x ${canvas.clientHeight}`;
         observer.observe(canvas);
         if (!platform.isInFront()) engine.rest(); // left while it was starting
+        sheetReady.current?.(engine);
+        sheetReady.current = null;
         disconnect = connectInput(canvas, engine, () => brush.current, (now) => {
           painting = now;
           if (now) {
@@ -201,7 +205,7 @@ export function LabPage() {
       })
       .catch((error: unknown) => {
         if (left) return;
-        log.add(`refused (${power}): ${error instanceof GraphicsProblem ? error.detail : String(error)}`);
+        log.add(`refused: ${error instanceof GraphicsProblem ? error.detail : String(error)}`);
         const wait = triesLeft.current.shift();
         if (error instanceof GraphicsProblem && wait !== undefined) {
           setMessage(asking);
@@ -251,10 +255,7 @@ export function LabPage() {
   }, [settings]);
 
   const newSheet = (kind: PaperKind) => {
-    log.add(`changing the paper from ${paper} to ${kind}`);
-    engineRef.current?.clear(kind);
-    sheetTime.current = performance.now();
-    setPaper(kind);
+    void freshSheet(kind);
   };
 
   const toggleWetMap = (on: boolean) => {
@@ -263,14 +264,14 @@ export function LabPage() {
   };
 
   const test = async () => {
-    const engine = engineRef.current;
-    if (!engine) return;
+    if (!engineRef.current) return;
     setBusy(true);
     toggleWetMap(false);
     setMessage('Testing. Leave it alone for five seconds.');
     doing.current = 'speed test';
     log.add('speed test started');
-    const result = await runSpeedTest(engine, page);
+    const result = await runSpeedTest(await freshSheet(), page);
+    void freshSheet();
     log.add('speed test finished');
     doing.current = 'painting';
     setSpeed(result);
@@ -281,13 +282,12 @@ export function LabPage() {
   };
 
   const show = async (demo: Demo) => {
-    const engine = engineRef.current;
-    const canvas = canvasRef.current;
-    if (!engine || !canvas) return;
+    if (!engineRef.current) return;
     setBusy(true);
     setMore(false);
     setMessage(`${demo.name}. ${demo.look}`);
-    engine.clear();
+    const engine = await freshSheet();
+    const canvas = canvasRef.current!;
     // Beside the panel on the open phone, above it on the closed one.
     const wide = canvas.clientWidth >= 560;
     const middle = wide ? { x: canvas.clientWidth / 4 - 30, y: 0 } : { x: -40, y: -canvas.clientHeight / 2 + 150 };

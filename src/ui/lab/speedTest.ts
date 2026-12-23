@@ -12,7 +12,6 @@ const pause = (milliseconds: number) =>
 /** Floods the page, watches it run for six seconds, then clears it. */
 export async function runSpeedTest(engine: WatercolorEngine, page: Size): Promise<SpeedResult> {
   const at = (x: number, y: number) => ({ x, y, tilt: 1, azimuth: 0, speed: 0, time: 0 });
-  engine.clear();
   engine.beginStroke(
     { tool: 'brush', size: page.height * 1.6, mix: [{ paintId: 'teal', amount: 1 }], water: 1, load: 0.4 },
     at(-page.width / 2, 0),
@@ -31,6 +30,5 @@ export async function runSpeedTest(engine: WatercolorEngine, page: Size): Promis
     };
     requestAnimationFrame(frame);
   });
-  engine.clear();
   return { wholePageWet: meter.summary() };
 }
