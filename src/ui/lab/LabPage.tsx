@@ -112,6 +112,7 @@ export function LabPage() {
     const power = powers[asked % powers.length]!;
     const engine = createEngine({
       power,
+      onStage: (stage) => log.add(`  ${stage}`),
       onProblem: (message) => {
         gone = true;
         log.add(`lost during ${doing.current}`);
@@ -238,6 +239,7 @@ export function LabPage() {
   }, [settings]);
 
   const newSheet = (kind: PaperKind) => {
+    log.add(`changing the paper from ${paper} to ${kind}`);
     engineRef.current?.clear(kind);
     setPaper(kind);
   };
@@ -308,9 +310,9 @@ export function LabPage() {
             Start again
           </button>
           <p>
-            Safari can go on refusing until it is quit. Close Field Book and Safari fully in the app
-            switcher, then open Field Book again. If that fails too, restart the phone. Please also
-            tap Copy details and paste them to Claude.
+            Tap Copy details first and paste them to Claude. Then tap Start again. If that does not
+            help, close Field Book and Safari fully in the app switcher and open Field Book again. If
+            that fails too, restart the phone.
           </p>
           <button className="pill light" onClick={copy}>
             Copy details

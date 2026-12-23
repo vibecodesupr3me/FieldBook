@@ -77,16 +77,9 @@ function setUp(gl: WebGL2RenderingContext, columns: number, rows: number) {
     const texture = makeTexture(gl, format, width, height, { filter });
     return { texture, target: makeTarget(gl, [texture]) };
   };
-  const paper = makeTexture(gl, half, paperPixels, paperPixels, {
-    filter: gl.LINEAR,
-    wrap: gl.REPEAT,
-    levels: 4,
-  });
   const blockPixels = Math.ceil((block + 8) * cell * finishedDetail);
   return {
     sets: [makeSet(), makeSet()] as [Set, Set],
-    paper,
-    paperTarget: makeTarget(gl, [paper]),
     before: makePicture(gl.RG16F, columns, rows, gl.LINEAR),
     now: makePicture(gl.RG16F, columns, rows, gl.LINEAR),
     finished: makePicture(
@@ -142,6 +135,7 @@ const overlap = (a: Rect, width: number, height: number): Rect | null => {
 export function createEngine({
   auto = true,
   onProblem,
+  onStage,
   power = 'default',
 }: EngineOptions = {}): WatercolorEngine {
   let gl!: WebGL2RenderingContext;
@@ -155,6 +149,7 @@ export function createEngine({
   let current = 0; // which of the two sets holds the latest state
   let rectBuffer: WebGLBuffer;
   let brushBuffer: WebGLBuffer;
+  let paperTexture: WebGLTexture | null = null;
   let rectShape: WebGLVertexArrayObject;
   let brushShape: WebGLVertexArrayObject;
 
@@ -426,7 +421,7 @@ export function createEngine({
     into(g.finished.target, width, height);
     const { finish, liftOff } = g.programs;
     finish.use();
-    textures(finish, { ...wet, paper: g.paper, below: g.scratch.texture });
+    textures(finish, { ...wet, paper: paperTexture!, below: g.scratch.texture });
     paintUniforms(finish);
     gl.uniform2f(finish.at('size'), width, height);
     gl.uniform2f(finish.at('corner'), pixels.x, pixels.y);
@@ -518,7 +513,7 @@ export function createEngine({
     program.use();
     textures(program, {
       ...stateTextures(g.sets[current]!),
-      paper: g.paper,
+      paper: paperTexture!,
       finished: g.finished.texture,
     });
     paintUniforms(program);
@@ -576,17 +571,43 @@ export function createEngine({
     schedule();
   }
 
+  /**
+   * Always on a new texture. Drawing over one already in use, and then making its
+   * smaller copies again, lost the graphics on the Duo each time.
+   */
   function makePaper() {
+    const old = paperTexture;
+    paperTexture = makeTexture(gl, gl.RGBA16F, paperPixels, paperPixels, {
+      filter: gl.LINEAR,
+      wrap: gl.REPEAT,
+      levels: 4,
+    });
+    const target = makeTarget(gl, [paperTexture]);
     const program = g.programs.paper;
-    into(g.paperTarget, paperPixels, paperPixels);
+    into(target, paperPixels, paperPixels);
     program.use();
     gl.uniform2f(program.at('size'), 1, 1);
     gl.uniform1f(program.at('period'), paperPeriod);
     gl.uniform1f(program.at('pixels'), paperPixels);
     gl.uniform4fv(program.at('weights'), paperWeights[page.paper]);
     drawRects([{ x: 0, y: 0, width: 1, height: 1 }]);
-    gl.bindTexture(gl.TEXTURE_2D, g.paper);
+    if (old) stage('drawn');
+    gl.bindTexture(gl.TEXTURE_2D, paperTexture);
     gl.generateMipmap(gl.TEXTURE_2D);
+    if (old) stage('smaller copies');
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(target);
+    if (!old) return;
+    gl.finish(); // nothing may still be using the old one
+    gl.deleteTexture(old);
+  }
+
+  /** Waits for the graphics chip, then tells how it went. */
+  function stage(name: string) {
+    if (!onStage) return;
+    gl.finish();
+    const error = gl.getError();
+    onStage(`${name} ${gl.isContextLost() || error ? `failed (${error})` : 'ok'}`);
   }
 
   function wipe() {
@@ -600,7 +621,7 @@ export function createEngine({
       into(set.water, columns, rows);
       const { blank } = g.programs;
       blank.use();
-      textures(blank, { paper: g.paper });
+      textures(blank, { paper: paperTexture! });
       gl.uniform2f(blank.at('size'), columns, rows);
       gl.uniform1f(blank.at('period'), paperPeriod);
       gl.uniform1f(blank.at('cell'), cell);
@@ -702,6 +723,7 @@ export function createEngine({
       gl.bindBuffer(gl.ARRAY_BUFFER, brushBuffer);
       for (let i = 0; i < 4; i += 1) attribute(i, 3, 12, i * 3);
 
+      paperTexture = null;
       makePaper();
       wipe();
       running = true;
@@ -778,6 +800,11 @@ export function createEngine({
       if (paper && paper !== page.paper) {
         page.paper = paper;
         makePaper();
+        wipe();
+        stage('new sheet');
+        draw(null);
+        stage('shown');
+        return;
       }
       wipe();
       refresh();
