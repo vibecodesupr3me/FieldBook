@@ -5,13 +5,18 @@ import { GraphicsProblem, makeProgram, makeTarget, makeTexture, type Rect } from
 import { paints } from './paints';
 import { absorbAndScatter, toLinear } from './pigment';
 import * as shaders from './shaders';
+import { areaOf, piecesIn, scaled } from './pieces';
 import { secondsDamp, secondsPerWater, WetTiles } from './wetTiles';
 import type {
   BrushState,
   Amounts,
+  Deed,
   EngineOptions,
+  EngineState,
   PaperKind,
   PenSample,
+  Piece,
+  SavedPainting,
   Tuning,
   WatercolorEngine,
   WetSummary,
@@ -27,6 +32,10 @@ const finishedDetail = 3; // pixels per unit of the finished picture; the Duo sh
 const slots = 12;
 const rimEdge = 50; // how much faster the rim dries when the edge is at its strongest
 
+/** Steps in a frame, never more: the Duo lost its graphics over longer work. */
+const mostSteps = 2;
+/** Stored pieces put back in a frame. */
+const piecesAtOnce = 4;
 /** Milliseconds to leave the graphics chip alone when the app is back in front. */
 const calmAfterReturn = 500;
 
@@ -36,12 +45,13 @@ const paperWeights: Record<PaperKind, [number, number, number, number]> = {
   rough: [1.5, 1.1, 0.7, 2],
 };
 const grainStrengths: Record<PaperKind, number> = { smooth: 0.3, cold: 0.8, rough: 1 };
-const paperColor = [252, 251, 248].map(toLinear);
+const paperTone = [252, 251, 248];
+const paperColor = paperTone.map(toLinear);
+const paperOnScreen = paperTone.map((value) => value / 255);
 const deskColor = [241 / 255, 243 / 255, 244 / 255] as const;
 
 const refusedMessage = 'The phone would not lend its graphics memory just now.';
-const lostMessage =
-  'The phone took back its graphics memory, so this painting is gone.';
+const lostMessage = 'The phone took back its graphics memory.';
 
 interface Set {
   textures: WebGLTexture[]; // W, P0-2, D0-2
@@ -172,7 +182,11 @@ export function createEngine({
   let resting = false; // the app is in the background, or only just back
   let returning = false; // drawing the page once before any other work
   let returnTimer: ReturnType<typeof setTimeout> | undefined;
-  let held: (() => void)[] = []; // what was asked for while resting
+  let held: (() => void)[] = []; // what was asked for while resting or putting a painting back
+  let loading: Generator<void, number> | null = null; // the work of putting a painting back
+  let whenLoaded: { resolve(steps: number): void; reject(error: unknown): void } | null = null;
+  /** While putting back: pieces of the finished picture that are from a later step. */
+  const ahead = new Map<number, number>();
 
   const recorder = new Recorder<WebGLSync>(
     (done) => gl.getSyncParameter(done, gl.SYNC_STATUS) === gl.SIGNALED,
@@ -365,6 +379,28 @@ export function createEngine({
     );
   };
 
+  /**
+   * The parts of the finished picture that do not have this step's work yet. A painting
+   * that is put back may have pieces from later on, where it must not be done twice.
+   */
+  function withoutAhead(pixels: Rect): Rect[] {
+    if (ahead.size === 0) return [pixels];
+    const size = cell * finishedDetail;
+    return piecesIn(scaled(pixels, 1 / size), columns)
+      .filter((index) => steps >= (ahead.get(index) ?? 0))
+      .map((index) => {
+        const piece = scaled(areaOf(index, columns, rows), size);
+        const x = Math.max(piece.x, pixels.x);
+        const y = Math.max(piece.y, pixels.y);
+        return {
+          x,
+          y,
+          width: Math.min(piece.x + piece.width, pixels.x + pixels.width) - x,
+          height: Math.min(piece.y + piece.height, pixels.y + pixels.height) - y,
+        };
+      });
+  }
+
   /** Moves the dry paint of one block into the finished picture. */
   function finishBlock(index: number) {
     const wide = Math.ceil(columns / block);
@@ -404,7 +440,7 @@ export function createEngine({
     gl.uniform1f(finish.at('detail'), finishedDetail);
     gl.uniform1f(finish.at('cell'), cell);
     gl.uniform1f(finish.at('period'), paperPeriod);
-    drawRects([pixels]);
+    drawRects(withoutAhead(pixels));
 
     liftOff.use();
     textures(liftOff, { W: wet.W });
@@ -445,7 +481,7 @@ export function createEngine({
         gl.uniform3fv(fade.at('paperColor'), paperColor);
         gl.uniform1f(fade.at('detail'), finishedDetail);
         gl.uniform1f(fade.at('cell'), cell);
-        drawRects([pixels]);
+        drawRects(withoutAhead(pixels));
       }
     }
   }
@@ -498,7 +534,106 @@ export function createEngine({
       textures: g.sets[current]!.textures,
       used: [true, ...paintUsed, ...paintUsed],
       wet: wetRects,
+      state: () => ({
+        format: 1,
+        steps,
+        strokes: seed,
+        dryingSpeed,
+        tuning: { ...tuning },
+        mixture: mixture.slice(),
+        soak,
+        lifting,
+        clearWater,
+        paintUsed: [...paintUsed],
+        toFinish: [...toFinish],
+        tiles: tiles.state(),
+      }),
     });
+  }
+
+  // --- Putting a painting back ---
+
+  function putPiece({ layer, index, parts }: Piece) {
+    const wet = layer === 'wet';
+    const { x, y, width, height } = scaled(
+      areaOf(index, columns, rows),
+      wet ? 1 : cell * finishedDetail,
+    );
+    // Both sets, as after any step.
+    const targets = wet ? g.sets.map((set) => set.textures) : [[g.finished.texture]];
+    for (const list of targets) {
+      parts.forEach((part, i) => {
+        if (!part) return; // nothing there, as on an empty page
+        const type = part instanceof Uint16Array ? gl.HALF_FLOAT : gl.FLOAT;
+        gl.bindTexture(gl.TEXTURE_2D, list[i]!);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, width, height, gl.RGBA, type, part);
+      });
+    }
+  }
+
+  function takeOver(state: EngineState) {
+    if (state.format !== 1) throw new Error('This painting needs a newer version of Field Book.');
+    ({ steps, strokes: seed, dryingSpeed, soak, lifting, clearWater } = state);
+    Object.assign(tuning, state.tuning);
+    mixture = state.mixture.slice();
+    state.paintUsed.forEach((used, i) => (paintUsed[i] = used));
+    toFinish = [...state.toFinish];
+    tiles.restore(state.tiles);
+  }
+
+  /** Stops after each frame's worth. Gives the number of steps painted again. */
+  function* putBack({ pieces, actions }: SavedPainting): Generator<void, number> {
+    for (let i = 0; i < pieces.length; i += piecesAtOnce) {
+      pieces.slice(i, i + piecesAtOnce).forEach(putPiece);
+      handOver('put back');
+      yield;
+    }
+    const first = steps;
+    let until = actions.at(-1)?.step ?? steps;
+    for (const { layer, index, step } of pieces) {
+      if (layer !== 'dry' || step <= steps) continue;
+      ahead.set(index, step);
+      until = Math.max(until, step);
+    }
+    let next = 0;
+    let rested = steps;
+    while (next < actions.length || steps < until) {
+      const action = actions[next];
+      if (action && action.step <= steps) {
+        perform(action);
+        next += 1;
+      } else takeStep();
+      if (steps - rested >= mostSteps) {
+        rested = steps;
+        yield;
+      }
+    }
+    ahead.clear();
+    return steps - first;
+  }
+
+  function goOnLoading() {
+    let result: IteratorResult<void, number>;
+    try {
+      result = loading!.next();
+    } catch (error) {
+      // The page stays plain and takes no paint, because half a painting must not be stored.
+      loading = (function* (): Generator<void, number> {
+        for (;;) yield;
+      })();
+      whenLoaded?.reject(error);
+      whenLoaded = null;
+      return;
+    }
+    if (!result.done) return;
+    loading = null;
+    // The Pencil was still down when the app stopped.
+    if (stroke) act({ kind: 'end' });
+    lastFrame = 0;
+    if (!resting) letGo();
+    refresh();
+    whenLoaded?.resolve(result.value);
+    whenLoaded = null;
   }
 
   // --- The screen ---
@@ -508,6 +643,12 @@ export function createEngine({
     const scale = view.zoom * pixelRatio;
     const program = g.programs.view;
     into(null, width, height);
+    if (loading) {
+      const [red, green, blue] = paperOnScreen;
+      gl.clearColor(red!, green!, blue!, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      return;
+    }
     program.use();
     textures(program, {
       ...stateTextures(g.sets[current]!),
@@ -558,6 +699,12 @@ export function createEngine({
       }
       returning = false;
     }
+    if (loading && !returning) {
+      goOnLoading();
+      closeFrame(time);
+      schedule();
+      return;
+    }
     if (!redrawAll && !busy()) {
       lastFrame = 0;
       const more = copyOn();
@@ -571,7 +718,7 @@ export function createEngine({
     lastFrame = time;
     owed += passed;
     // A phone that falls behind gets slower water, never a different picture.
-    const most = passed > 0.022 ? 1 : 2;
+    const most = passed > 0.022 ? 1 : mostSteps;
     let count = Math.min(most, Math.floor(owed * stepsPerSecond + 0.05));
     if (waiting.length > 0) count = Math.max(1, count); // the mark never waits
     if (returning) count = 0;
@@ -680,9 +827,41 @@ export function createEngine({
   };
 
   /** Does it now, or as soon as the engine may use the graphics again. */
-  function whenAwake(act: () => void) {
-    if (resting) held.push(act);
-    else act();
+  function whenAwake(work: () => void) {
+    if (resting || loading) held.push(work);
+    else work();
+  }
+
+  function letGo() {
+    const works = held;
+    held = [];
+    for (const work of works) work();
+  }
+
+  function perform(deed: Deed) {
+    switch (deed.kind) {
+      case 'begin':
+        return begin(deed.brush, deed.first);
+      case 'add':
+        return add(deed.samples);
+      case 'end':
+        stroke = null;
+        return;
+      case 'dry':
+        dryAtOnce = true;
+        return takeStep();
+      case 'drying':
+        dryingSpeed = deed.multiplier;
+        return;
+      case 'tuning':
+        Object.assign(tuning, deed.tuning);
+    }
+  }
+
+  /** Everything that changes the painting goes through here, so it can be done again. */
+  function act(deed: Deed) {
+    copyTo?.did({ ...deed, step: steps });
+    perform(deed);
   }
 
   /** Back in front and calm. One drawing of the page comes first, alone. */
@@ -696,9 +875,7 @@ export function createEngine({
     resting = false;
     returning = true;
     lastFrame = 0;
-    const acts = held;
-    held = [];
-    for (const act of acts) act();
+    if (!loading) letGo();
     redrawAll = true;
     schedule();
   }
@@ -798,6 +975,16 @@ export function createEngine({
       refresh();
     },
 
+    load(saved) {
+      if (saved.state) takeOver(saved.state);
+      loading = putBack(saved);
+      const over = new Promise<number>((resolve, reject) => (whenLoaded = { resolve, reject }));
+      if (!resting) draw(null);
+      if (auto) schedule();
+      else while (whenLoaded) goOnLoading();
+      return over;
+    },
+
     resize(width, height, ratio) {
       if (running && resting) {
         held.push(() => this.resize(width, height, ratio));
@@ -819,20 +1006,20 @@ export function createEngine({
     },
 
     beginStroke(brush, first) {
-      if (running) whenAwake(() => begin(brush, first));
+      if (running) whenAwake(() => act({ kind: 'begin', brush, first }));
     },
     addSamples(samples) {
-      whenAwake(() => add(samples));
+      whenAwake(() => stroke && act({ kind: 'add', samples }));
     },
     endStroke() {
-      whenAwake(() => (stroke = null));
+      whenAwake(() => stroke && act({ kind: 'end' }));
     },
 
     setDryingSpeed(multiplier) {
-      dryingSpeed = multiplier;
+      whenAwake(() => act({ kind: 'drying', multiplier }));
     },
     setTuning(next) {
-      Object.assign(tuning, next);
+      whenAwake(() => act({ kind: 'tuning', tuning: { ...next } }));
       refresh();
     },
 
@@ -844,14 +1031,17 @@ export function createEngine({
     dryNow() {
       if (!running) return;
       whenAwake(() => {
-        dryAtOnce = true;
-        takeStep();
+        act({ kind: 'dry' });
         refresh();
       });
     },
     showWetMap(on) {
       wetMap = on;
       refresh();
+    },
+
+    loseGraphics() {
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
     },
 
     workReport: () => recorder.report(performance.now()),

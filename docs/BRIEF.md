@@ -64,6 +64,13 @@ The paint should behave like watercolor: it flows, blooms, dries, and layers. Th
 - Retest: folding the phone and opening it again, with a wet painting, kept it wet and kept the full height of 669. So folding alone does not cause the band.
 - Held upright, the page is always 869 tall, also on a fresh start, while the screen is 951. The missing 82 is a strip at the top that iOS keeps for the clock. The band on the sideways phone is also 82, so it may be that same strip, left over. The owner tried turning the phone upright in another app and coming back sideways: no band. What sets it off is **not known**. Things to try when it shows up again: `apple-mobile-web-app-status-bar-style` set to `black-translucent` (may need adding to the Home Screen again, and may turn the clock white), or giving the page behind the strip the color of the paper.
 
+### Measured on the Duo in Phase 1, round 3
+
+- Version 21, phone open. Saving test: 20 of 20 full wet pages (165 pieces each) were read back and stored, slowest 5.2 seconds, without losing the graphics. While that went on: 60 frames a second, slowest frame 41 ms.
+- Same version, with copying on: painting 61 frames a second (only 68 frames measured) and whole page wet 60 frames a second, slowest frame 18 ms in both. While painting, the largest copy had 37 pieces, the longest took 0.7 seconds, and the slowest writing 22 ms.
+- After closing and reopening the app, the last copy was still whole (164 pieces).
+- One return after 46 seconds with a dry page kept the graphics, but the usable height went from 669 to 587 again. It was gone after a full restart. A return with wet paint was not tested in this version.
+
 ### What happens when the phone opens or closes
 
 - Closed to open: the page grows. The painting stays the same physical size and stays centered, and blank paper is added around it.

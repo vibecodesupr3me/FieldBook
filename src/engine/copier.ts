@@ -5,10 +5,9 @@
 // of its own. The finished picture never influences the water, so it is read as it is
 // by then, and every piece says at which step that was.
 import { makeTarget, makeTexture, type Rect } from './gl';
-import type { CopyReceiver, Piece } from './types';
+import { areaOf, pieceCount, pieceSize, piecesIn, scaled } from './pieces';
+import type { CopyReceiver, EngineState, Piece } from './types';
 
-/** Cells along one side of a piece: the size the Duo read 20 of 20 times. */
-export const pieceSize = 64;
 /** Steps of paint time between copies: what has to be painted again after a crash. */
 const copyEvery = 300;
 /** Pieces the chip is working on at the same time. */
@@ -27,6 +26,8 @@ export interface Moment {
   used: boolean[];
   /** The only parts of the wet layer that are not blank, in cells. */
   wet(): Rect[];
+  /** What the engine knows besides the textures. */
+  state(): EngineState;
 }
 
 type Place = Pick<Piece, 'layer' | 'index'>;
@@ -41,7 +42,6 @@ interface Asked extends Omit<Piece, 'parts'> {
 export class Copier {
   private readonly frozen: { texture: WebGLTexture; target: WebGLFramebuffer }[];
   private readonly source: WebGLFramebuffer;
-  private readonly wide: number;
   private readonly type: number;
   private readonly bytes: number;
   /** Pieces of the finished picture that changed since they were last read. */
@@ -68,8 +68,7 @@ export class Copier {
       return { texture, target: makeTarget(gl, [texture]) };
     });
     this.source = gl.createFramebuffer();
-    this.wide = Math.ceil(columns / pieceSize);
-    this.changedPieces = new Uint8Array(this.wide * Math.ceil(rows / pieceSize));
+    this.changedPieces = new Uint8Array(pieceCount(columns, rows));
     // Half numbers are what the textures hold. Whole ones work everywhere, at twice the size.
     gl.bindFramebuffer(gl.FRAMEBUFFER, finished);
     const half = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_TYPE) === gl.HALF_FLOAT;
@@ -78,11 +77,10 @@ export class Copier {
   }
 
   /** The finished picture changed here, in its own pixels. */
-  changed({ x, y, width, height }: Rect) {
-    const { detail } = this;
-    this.piecesIn({ x: x / detail, y: y / detail, width: width / detail, height: height / detail }).forEach(
-      (index) => (this.changedPieces[index] = 1),
-    );
+  changed(pixels: Rect) {
+    for (const index of piecesIn(scaled(pixels, 1 / this.detail), this.columns)) {
+      this.changedPieces[index] = 1;
+    }
   }
 
   /**
@@ -92,6 +90,8 @@ export class Copier {
   work(moment: Moment): boolean {
     this.collect();
     if (!this.queue) {
+      // The copy before must be stored to its very end, so two are never on their way at once.
+      if (this.unkept > 0) return true;
       const last = this.copied;
       if (moment.step === (last ?? 0)) return false;
       if (last !== null && !moment.still && moment.step - last < copyEvery) return true;
@@ -103,9 +103,8 @@ export class Copier {
         this.ask(queue.shift()!, moment.step);
       }
     } else if (this.asked.length === 0 && this.unkept === 0) {
-      // Only now, so two copies are never on their way at once.
       this.queue = null;
-      this.receiver.end();
+      this.waitFor(this.receiver.end());
     }
     return true;
   }
@@ -127,24 +126,25 @@ export class Copier {
     this.queue = null;
   }
 
-  private piecesIn({ x, y, width, height }: Rect): number[] {
-    const found: number[] = [];
-    for (let row = Math.floor(y / pieceSize); row * pieceSize < y + height; row += 1) {
-      for (let column = Math.floor(x / pieceSize); column * pieceSize < x + width; column += 1) {
-        found.push(row * this.wide + column);
-      }
-    }
-    return found;
+  private waitFor(storing: Promise<void>, failed = () => {}) {
+    this.unkept += 1;
+    const over = () => (this.unkept -= 1);
+    storing.then(over, () => {
+      over();
+      failed();
+    });
   }
 
-  private freeze({ step, textures, used, wet }: Moment) {
+  private freeze({ step, textures, used, wet, state }: Moment) {
     const { gl } = this;
-    const rects = wet();
-    if (rects.length > 0) {
-      const x = Math.min(...rects.map((r) => r.x));
-      const y = Math.min(...rects.map((r) => r.y));
-      const right = Math.max(...rects.map((r) => r.x + r.width));
-      const top = Math.max(...rects.map((r) => r.y + r.height));
+    const wetPieces = [...new Set(wet().flatMap((rect) => piecesIn(rect, this.columns)))];
+    if (wetPieces.length > 0) {
+      // Whole pieces, also where only a corner of one is wet: all of it is read.
+      const areas = wetPieces.map((index) => areaOf(index, this.columns, this.rows));
+      const x = Math.min(...areas.map((r) => r.x));
+      const y = Math.min(...areas.map((r) => r.y));
+      const right = Math.max(...areas.map((r) => r.x + r.width));
+      const top = Math.max(...areas.map((r) => r.y + r.height));
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.source);
       this.frozen.forEach(({ target }, i) => {
         if (!used[i]) return;
@@ -156,7 +156,6 @@ export class Copier {
       });
       this.note('freeze');
     }
-    const wetPieces = [...new Set(rects.flatMap((rect) => this.piecesIn(rect)))];
     const dryPieces = [...this.changedPieces.keys()].filter((index) => this.changedPieces[index]);
     this.used = [...used];
     this.copied = step;
@@ -164,18 +163,15 @@ export class Copier {
       ...wetPieces.map((index): Place => ({ layer: 'wet', index })),
       ...dryPieces.map((index): Place => ({ layer: 'dry', index })),
     ];
-    this.receiver.begin(step, this.queue);
+    this.receiver.begin({ step, pieces: this.queue, state: state() });
   }
 
   /** Asks the chip for one piece, without waiting for it. */
   private ask({ layer, index }: Place, now: number) {
-    const { gl, columns, rows, wide } = this;
+    const { gl } = this;
     const wet = layer === 'wet';
-    const size = wet ? 1 : this.detail;
-    const x = (index % wide) * pieceSize;
-    const y = Math.floor(index / wide) * pieceSize;
-    const width = Math.min(pieceSize, columns - x) * size;
-    const height = Math.min(pieceSize, rows - y) * size;
+    const area = scaled(areaOf(index, this.columns, this.rows), wet ? 1 : this.detail);
+    const { x, y, width, height } = area;
     const numbers = width * height * 4;
     const lengths = wet ? this.used.map((used) => (used ? numbers : 0)) : [numbers];
 
@@ -191,7 +187,7 @@ export class Copier {
     lengths.forEach((length, i) => {
       if (length === 0) return;
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, wet ? this.frozen[i]!.target : this.finished);
-      gl.readPixels(x * size, y * size, width, height, gl.RGBA, this.type, offset);
+      gl.readPixels(x, y, width, height, gl.RGBA, this.type, offset);
       offset += length * this.bytes;
     });
     // Left in place, this would catch every later reading.
@@ -220,11 +216,14 @@ export class Copier {
         return part.some((value) => value !== 0) ? part : null;
       });
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      // What is read while the graphics vanish is all zeros, which would look like bare paper.
+      if (gl.isContextLost()) return;
       this.spare.push(first.buffer);
-      this.unkept += 1;
-      const kept = () => (this.unkept -= 1);
       const { layer, index, step } = first;
-      this.receiver.keep({ layer, index, step, parts }).then(kept, kept);
+      // A piece of the finished picture that could not be stored has to be read again.
+      this.waitFor(this.receiver.keep({ layer, index, step, parts }), () => {
+        if (layer === 'dry') this.changedPieces[index] = 1;
+      });
     }
   }
 }
