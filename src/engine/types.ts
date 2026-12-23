@@ -84,11 +84,6 @@ export interface WatercolorEngine {
   /** A new sheet, on another paper if one is given. */
   clear(paper?: PaperKind): void;
 
-  /**
-   * Speeds paint time up until this many steps are done, as far as the phone
-   * keeps up. Resolves to the most steps it managed in one frame.
-   */
-  fastForward(steps: number): Promise<number>;
   /** Moves the paint on by this many steps at once, 60 to a second. Only for tests. */
   advance(steps: number): void;
   inspect(): Amounts;

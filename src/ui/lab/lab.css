@@ -24,7 +24,7 @@
   gap: 8px;
 }
 
-.lab .lab-problem .pill {
+.lab .lab-problem .pill.main {
   background: var(--action);
 }
 
@@ -151,4 +151,8 @@
   .lab-settings {
     max-height: none;
   }
+}
+
+.lab .lab-problem .pill.light {
+  box-shadow: inset 0 0 0 1.5px currentColor;
 }
