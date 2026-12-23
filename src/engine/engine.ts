@@ -50,20 +50,19 @@ interface Set {
 
 interface Summary {
   step: number;
-  buffer: WebGLBuffer | null; // null when `values` was read straight away
-  values: Float32Array | null;
-  ready: WebGLSync | null;
+  buffer: WebGLBuffer;
+  ready: WebGLSync;
 }
 
 type Graphics = ReturnType<typeof setUp>;
 
 /** Everything that lives on the graphics chip for one page. */
-function setUp(gl: WebGL2RenderingContext, columns: number, rows: number, halves: boolean) {
+function setUp(gl: WebGL2RenderingContext, columns: number, rows: number) {
   const half = gl.RGBA16F;
   const vertex = shaders.rectVertex;
   // Seven textures change in each step. Few chips can fill only four at once.
   const splits: [number, number][] =
-    !halves && (gl.getParameter(gl.MAX_DRAW_BUFFERS) as number) >= 7 ? [[0, 7]] : [[0, 4], [4, 7]];
+    (gl.getParameter(gl.MAX_DRAW_BUFFERS) as number) >= 7 ? [[0, 7]] : [[0, 4], [4, 7]];
   const makeSet = (): Set => {
     const textures = Array.from({ length: 7 }, () =>
       makeTexture(gl, half, columns, rows, { filter: gl.LINEAR }),
@@ -188,8 +187,7 @@ export function createEngine({
   /** Hands this part over now. Short pieces, because a phone stops work that takes too long. */
   function handOver(what: string) {
     recorder.note(what);
-    if (trial === 'wait') gl.finish();
-    else if (auto) gl.flush();
+    if (auto) gl.flush();
   }
 
   // --- Drawing helpers ---
@@ -278,31 +276,22 @@ export function createEngine({
     gl.uniform2f(program.at('size'), across, down);
     gl.uniform2f(program.at('pace'), secondsPerWater, secondsDamp);
     drawRects([{ x: 0, y: 0, width: across, height: down }]);
-    if (trial === 'direct') {
-      const values = new Float32Array(across * down * 4);
-      gl.readPixels(0, 0, across, down, gl.RGBA, gl.FLOAT, values);
-      summary = { step: steps, buffer: null, values, ready: null };
-      return;
-    }
     const buffer = gl.createBuffer();
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
     gl.bufferData(gl.PIXEL_PACK_BUFFER, across * down * 16, gl.STREAM_READ);
     gl.readPixels(0, 0, across, down, gl.RGBA, gl.FLOAT, 0);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-    summary = { step: steps, buffer, values: null, ready: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)! };
+    summary = { step: steps, buffer, ready: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)! };
     gl.flush();
   }
 
   /** Always at the same step after asking, so the same strokes give the same picture. */
   function readSummary() {
     if (!summary) return;
-    if (summary.values) known.set(summary.values);
-    else {
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, summary.buffer);
-      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, known);
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-      gl.deleteBuffer(summary.buffer);
-    }
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, summary.buffer);
+    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, known);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    gl.deleteBuffer(summary.buffer);
     gl.deleteSync(summary.ready);
     lastSummaryStep = summary.step;
     summary = null;
@@ -374,7 +363,7 @@ export function createEngine({
     // Going over the same spot in one stroke wets it once, not twice.
     gl.enable(gl.BLEND);
     gl.blendEquation(gl.MAX);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, waiting.length);
+    if (trial !== 'noBrush') gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, waiting.length);
     gl.disable(gl.BLEND);
     waiting = [];
   }
@@ -499,7 +488,7 @@ export function createEngine({
     `${Math.round(rects.reduce((sum, r) => sum + r.width * r.height, 0) / 1000)}k`;
 
   function takeStep() {
-    if (steps % checkEvery === 0) {
+    if (steps % checkEvery === 0 && trial !== 'noMeasuring') {
       readSummary();
       askSummary();
     }
@@ -507,8 +496,10 @@ export function createEngine({
     layBrush();
     const rects = wetRects();
     if (rects.length > 0) {
-      runWater(rects);
-      current = 1 - current;
+      if (trial !== 'noWater') {
+        runWater(rects);
+        current = 1 - current;
+      }
       handOver(`water ${cellsIn(rects)}`);
     }
     dryAtOnce = false;
@@ -624,6 +615,14 @@ export function createEngine({
       wrap: gl.REPEAT,
       levels: 4,
     });
+    if (trial === 'plainPaper') {
+      gl.bindTexture(gl.TEXTURE_2D, paperTexture);
+      for (let level = 0, size = paperPixels; level < 4; level += 1, size /= 2) {
+        const flat = new Float32Array(size * size * 4).map((_, i) => (i % 4 === 0 ? 0.5 : 0));
+        gl.texSubImage2D(gl.TEXTURE_2D, level, 0, 0, size, size, gl.RGBA, gl.FLOAT, flat);
+      }
+      return;
+    }
     const target = makeTarget(gl, [paperTexture]);
     const program = g.programs.paper;
     into(target, paperPixels, paperPixels);
@@ -675,25 +674,6 @@ export function createEngine({
     current = 0;
     touched = new Int32Array(across * down).fill(-1);
     known = new Float32Array(across * down * 4);
-  }
-
-  /** Uses the programs of a stroke once on the dry, empty page, which stays as it is. */
-  function warmUp() {
-    const nothing = { x: 0, y: 0, radius: 1, water: 0, paint: 0, dry: 0 };
-    waiting = [[nothing, nothing]];
-    layBrush();
-    for (let i = 0; i < 2; i += 1) {
-      runWater([{ x: 0, y: 0, width: columns, height: rows }]);
-      current = 1 - current;
-    }
-    copy(g.now.target, g.before.target, strokeArea!, strokeArea!.x, strokeArea!.y);
-    askSummary();
-    gl.finish();
-    readSummary();
-    strokeArea = null;
-    touched.fill(-1);
-    lastSummaryStep = 0;
-    gl.finish();
   }
 
   function clearStroke() {
@@ -753,7 +733,7 @@ export function createEngine({
       rows = Math.ceil(height / cell);
       across = Math.ceil(columns / tile);
       down = Math.ceil(rows / tile);
-      g = setUp(gl, columns, rows, trial === 'halves');
+      g = setUp(gl, columns, rows);
 
       const attribute = (place: number, size: number, stride: number, offset: number) => {
         gl.enableVertexAttribArray(place);
@@ -774,7 +754,6 @@ export function createEngine({
       paperTexture = null;
       makePaper();
       wipe();
-      if (trial === 'warm') warmUp();
       running = true;
       refresh();
     },
