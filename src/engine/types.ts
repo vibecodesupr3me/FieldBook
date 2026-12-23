@@ -101,6 +101,8 @@ export interface WatercolorEngine {
   rest(): void;
   /** Call when the app is in front again. Reports a problem if the graphics were lost. */
   wake(): void;
+  /** For the lab: the slowest, the latest and any unfinished work of the graphics chip. */
+  workReport(): string[];
   /** Moves the paint on by this many steps at once, 60 to a second. Only for tests. */
   advance(steps: number): void;
   inspect(): Amounts;
