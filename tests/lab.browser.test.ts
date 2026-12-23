@@ -228,40 +228,67 @@ describe('the lab', () => {
     await page.getByRole('button', { name: 'Hide' }).click();
     const undo = page.getByRole('button', { name: 'Undo' });
     const usual = page.getByRole('button', { name: 'usual view' });
-    const session = await page.context().newCDPSession(page);
-    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...points: [number, number][]) =>
-      session.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ id, x, y })) });
+    type Event = [type: 'down' | 'move' | 'up', pointer: 'touch' | 'pen', id: number, x: number, y: number];
+    /** All at once, because how soon one follows the other matters, and computers differ in speed. */
+    const send = (events: Event[]) =>
+      page.evaluate((events) => {
+        const canvas = document.querySelector('canvas')!;
+        canvas.setPointerCapture = () => {}; // refuses pointers that are not real
+        for (const [type, pointerType, pointerId, clientX, clientY] of events) {
+          canvas.dispatchEvent(new PointerEvent(`pointer${type}`, { pointerType, pointerId, clientX, clientY, bubbles: true }));
+        }
+      }, events);
+    const fiveMoves = (to: (i: number) => Event[]) => [1, 2, 3, 4, 5].flatMap(to);
 
     // The second finger lands a moment later. No paint comes of that.
-    await touch('touchStart', [100, 200]);
-    await touch('touchStart', [100, 200], [200, 200]);
-    for (let i = 1; i <= 5; i += 1) await touch('touchMove', [100, 200 + i * 10], [200, 200 + i * 10]);
-    await touch('touchEnd');
-    await page.waitForFunction(() => ![...document.querySelectorAll('button')].at(-1)!.disabled);
+    await send([
+      ['down', 'touch', 11, 100, 200],
+      ['down', 'touch', 12, 200, 200],
+      ...fiveMoves((i) => [['move', 'touch', 11, 100, 200 + i * 10], ['move', 'touch', 12, 200, 200 + i * 10]]),
+      ['up', 'touch', 11, 100, 250],
+      ['up', 'touch', 12, 200, 250],
+    ]);
     await page.waitForTimeout(700);
-    expect(await undo.isEnabled()).toBe(false);
+    expect([await usual.isEnabled(), await undo.isEnabled()]).toEqual([true, false]);
     await usual.click();
 
     // One finger paints, until a Pencil was seen.
-    await touch('touchStart', [100, 200]);
-    for (let i = 1; i <= 5; i += 1) await touch('touchMove', [100 + i * 20, 200]);
-    await touch('touchEnd');
+    await send([
+      ['down', 'touch', 13, 100, 200],
+      ...fiveMoves((i) => [['move', 'touch', 13, 100 + i * 20, 200]]),
+      ['up', 'touch', 13, 200, 200],
+    ]);
     await page.waitForTimeout(700);
-    expect(await undo.isEnabled()).toBe(true);
+    expect([await usual.isEnabled(), await undo.isEnabled()]).toEqual([false, true]);
     await undo.click();
     await page.waitForTimeout(700);
     expect(await undo.isEnabled()).toBe(false);
 
-    // The hand shifts the page a little just before the Pencil lands: it goes back, and the Pencil paints.
-    await touch('touchStart', [300, 400], [340, 460]);
-    for (let i = 1; i <= 5; i += 1) await touch('touchMove', [300 - i * 5, 400], [340 - i * 5, 460]);
-    const pen = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', x: number) =>
-      session.send('Input.dispatchMouseEvent', { type, x, y: 200, button: 'left', buttons: 1, clickCount: 1, pointerType: 'pen' });
-    await pen('mousePressed', 150);
-    await pen('mouseMoved', 200);
-    await touch('touchMove', [200, 400], [240, 460]);
-    await pen('mouseReleased', 200);
-    await touch('touchEnd');
+    // The same touches move the page without the Pencil, and not when it lands right after them:
+    // then they were the hand that holds it.
+    await send([
+      ['down', 'touch', 14, 300, 400],
+      ['down', 'touch', 15, 340, 460],
+      ...fiveMoves((i) => [['move', 'touch', 14, 300, 400 - i * 5], ['move', 'touch', 15, 340, 460 - i * 5]]),
+    ]);
+    await send([
+      ['up', 'touch', 14, 300, 375],
+      ['up', 'touch', 15, 340, 435],
+    ]);
+    await page.waitForTimeout(700);
+    expect(await usual.isEnabled()).toBe(true);
+    await usual.click();
+    await send([
+      ['down', 'touch', 16, 300, 400],
+      ['down', 'touch', 17, 340, 460],
+      ...fiveMoves((i) => [['move', 'touch', 16, 300, 400 - i * 5], ['move', 'touch', 17, 340, 460 - i * 5]]),
+      ['down', 'pen', 18, 150, 200],
+      ['move', 'pen', 18, 200, 200],
+      ['move', 'touch', 16, 300, 300],
+      ['up', 'pen', 18, 200, 200],
+      ['up', 'touch', 16, 300, 300],
+      ['up', 'touch', 17, 340, 435],
+    ]);
     await page.waitForTimeout(700);
     expect([await usual.isEnabled(), await undo.isEnabled()]).toEqual([false, true]);
     await page.close();
