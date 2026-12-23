@@ -26,12 +26,15 @@ const finishedDetail = 3; // pixels per unit of the finished picture; the Duo sh
 const slots = 12;
 const rimEdge = 50; // how much faster the rim dries when the edge is at its strongest
 
+/** Milliseconds to leave the graphics chip alone when the app is back in front. */
+const calmAfterReturn = 500;
+
 const paperWeights: Record<PaperKind, [number, number, number, number]> = {
   smooth: [0.3, 0.5, 0.6, 1],
   cold: [0.7, 1, 0.8, 1.5],
   rough: [1.5, 1.1, 0.7, 2],
 };
-const grainStrengths: Record<PaperKind, number> = { smooth: 0.15, cold: 0.45, rough: 0.9 };
+const grainStrengths: Record<PaperKind, number> = { smooth: 0.3, cold: 0.8, rough: 1 };
 const paperColor = [252, 251, 248].map(toLinear);
 const deskColor = [241 / 255, 243 / 255, 244 / 255] as const;
 
@@ -82,8 +85,10 @@ function setUp(gl: WebGL2RenderingContext, columns: number, rows: number) {
       gl.LINEAR,
     ),
     scratch: makePicture(half, blockPixels, blockPixels, gl.NEAREST),
+    ways: makePicture(gl.RG8, paperPeriod / cell, paperPeriod / cell, gl.NEAREST),
     programs: {
       paper: makeProgram(gl, vertex, shaders.paperFragment),
+      ways: makeProgram(gl, vertex, shaders.waysFragment),
       blank: makeProgram(gl, vertex, shaders.blankFragment),
       brush: makeProgram(gl, shaders.brushVertex, shaders.brushFragment),
       steps: splits.map(([first, end]) =>
@@ -160,7 +165,10 @@ export function createEngine({
   let lastFrame = 0;
   let owed = 0; // seconds of paint time not simulated yet
   let running = false;
-  let resting = false; // the app is in the background
+  let resting = false; // the app is in the background, or only just back
+  let returning = false; // drawing the page once before any other work
+  let returnTimer: ReturnType<typeof setTimeout> | undefined;
+  let held: (() => void)[] = []; // what was asked for while resting
 
   const recorder = new Recorder<WebGLSync>(
     (done) => gl.getSyncParameter(done, gl.SYNC_STATUS) === gl.SIGNALED,
@@ -326,7 +334,7 @@ export function createEngine({
     g.programs.steps.forEach((program, i) => {
       into(to.passes[i]!, columns, rows);
       program.use();
-      textures(program, { ...stateTextures(from), before: g.before.texture, now: g.now.texture });
+      textures(program, { ...stateTextures(from), before: g.before.texture, now: g.now.texture, ways: g.ways.texture });
       gl.uniform2f(program.at('size'), columns, rows);
       gl.uniform4fv(program.at('mixture'), mixture);
       gl.uniform4fv(program.at('grains'), paintValues.grains);
@@ -522,6 +530,14 @@ export function createEngine({
       schedule();
       return;
     }
+    if (returning && !redrawAll) {
+      // The page was drawn. Go on only when the chip has finished that.
+      if (behind > 0) {
+        schedule();
+        return;
+      }
+      returning = false;
+    }
     if (!redrawAll && !busy()) {
       lastFrame = 0;
       if (behind > 0) schedule(); // only to see how long the last frame takes
@@ -535,6 +551,7 @@ export function createEngine({
     const most = passed > 0.022 ? 1 : 2;
     let count = Math.min(most, Math.floor(owed * stepsPerSecond + 0.05));
     if (waiting.length > 0) count = Math.max(1, count); // the mark never waits
+    if (returning) count = 0;
     for (let i = 0; i < count; i += 1) takeStep();
     owed = Math.min(Math.max(0, owed - count / stepsPerSecond), 1 / stepsPerSecond);
     if (redrawAll || count > 0) {
@@ -576,6 +593,14 @@ export function createEngine({
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.deleteFramebuffer(target);
+
+    const { ways } = g.programs;
+    into(g.ways.target, paperPeriod / cell, paperPeriod / cell);
+    ways.use();
+    gl.uniform2f(ways.at('size'), 1, 1);
+    gl.uniform1f(ways.at('period'), paperPeriod);
+    gl.uniform1f(ways.at('pixels'), paperPeriod / cell);
+    drawRects([{ x: 0, y: 0, width: 1, height: 1 }]);
   }
 
   function wipe() {
@@ -623,6 +648,30 @@ export function createEngine({
     running = false;
     onProblem?.(lostMessage);
   };
+
+  /** Does it now, or as soon as the engine may use the graphics again. */
+  function whenAwake(act: () => void) {
+    if (resting) held.push(act);
+    else act();
+  }
+
+  /** Back in front and calm. One drawing of the page comes first, alone. */
+  function carryOn() {
+    if (!running) return;
+    if (gl.isContextLost()) {
+      running = false;
+      onProblem?.(lostMessage);
+      return;
+    }
+    resting = false;
+    returning = true;
+    lastFrame = 0;
+    const acts = held;
+    held = [];
+    for (const act of acts) act();
+    redrawAll = true;
+    schedule();
+  }
 
   function begin(brush: BrushState, first: PenSample) {
     // Anything still waiting belongs to the stroke before.
@@ -711,6 +760,10 @@ export function createEngine({
     },
 
     resize(width, height, ratio) {
+      if (running && resting) {
+        held.push(() => this.resize(width, height, ratio));
+        return;
+      }
       pixelRatio = ratio;
       const wide = Math.max(1, Math.round(width * ratio));
       const tall = Math.max(1, Math.round(height * ratio));
@@ -727,11 +780,13 @@ export function createEngine({
     },
 
     beginStroke(brush, first) {
-      if (running) begin(brush, first);
+      if (running) whenAwake(() => begin(brush, first));
     },
-    addSamples: add,
+    addSamples(samples) {
+      whenAwake(() => add(samples));
+    },
     endStroke() {
-      stroke = null;
+      whenAwake(() => (stroke = null));
     },
 
     setDryingSpeed(multiplier) {
@@ -749,9 +804,11 @@ export function createEngine({
 
     dryNow() {
       if (!running) return;
-      dryAtOnce = true;
-      takeStep();
-      refresh();
+      whenAwake(() => {
+        dryAtOnce = true;
+        takeStep();
+        refresh();
+      });
     },
     showWetMap(on) {
       wetMap = on;
@@ -793,6 +850,7 @@ export function createEngine({
     },
 
     rest() {
+      clearTimeout(returnTimer);
       if (!running || resting) return;
       resting = true;
       cancelAnimationFrame(frame);
@@ -805,19 +863,19 @@ export function createEngine({
 
     wake() {
       if (!running || !resting) return;
-      resting = false;
-      lastFrame = 0;
       // Safari does not always say that it took the graphics away.
       if (gl.isContextLost()) {
         running = false;
         onProblem?.(lostMessage);
         return;
       }
-      redrawAll = true;
-      schedule();
+      clearTimeout(returnTimer);
+      returnTimer = setTimeout(carryOn, calmAfterReturn);
     },
 
     stop() {
+      clearTimeout(returnTimer);
+      held = [];
       const wasRunning = running;
       running = false;
       cancelAnimationFrame(frame);
@@ -826,10 +884,10 @@ export function createEngine({
         // Give the memory back at once, so the next sheet does not need it twice.
         gl.finish();
         recorder.settled();
-        const { sets, before, now, finished, scratch } = g;
+        const { sets, before, now, finished, scratch, ways } = g;
         for (const texture of [
           ...sets.flatMap((set) => set.textures),
-          ...[before, now, finished, scratch].map((picture) => picture.texture),
+          ...[before, now, finished, scratch, ways].map((picture) => picture.texture),
           paperTexture,
         ]) {
           gl.deleteTexture(texture);

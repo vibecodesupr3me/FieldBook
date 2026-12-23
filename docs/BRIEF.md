@@ -48,7 +48,13 @@ The paint should behave like watercolor: it flows, blooms, dries, and layers. Th
 - Owner: "I wish the paper had slightly more texture". Version 6 raises it and adds a slider.
 - Crash finder 6, automatic first strokes with version 15: new engine 40 of 40 fine; reading 64 x 64 cells back every half second 20 of 20 fine; adding up on the chip crashed on try 13, with the adding up unfinished for 27 ms.
 - Version 15 in the lab, phone open (951 x 587): 12 paper changes, most painted on at once, several minutes of painting and one switch to another app for 21 seconds, all without losing the graphics. Painting ran at 60 frames a second, slowest frame 89 ms (cause **not known**).
-- The owner set Paper texture to 50%, half of what version 6 brought. It is the standard from version 16. The sharpness is not judged yet.
+- The owner set Paper texture to 50%, half of what version 6 brought. It is the standard from version 16.
+- Version 16, phone open: painting 60 frames a second, slowest frame 19 ms. Three returns from another app, after 270, 9 and 9 seconds, all kept the graphics. On the last one the usable height went from 669 to 587 and the empty band at the top came back. Whether the phone was folded meanwhile is **not known**.
+- Owner on version 16: the edges are okay, but the noisy grain on dry paint is "not great", it was "much better before". That was Rough paper with Paper texture at 15%. The speckle dates from round 2 and showed once the light and shadow were turned down. Version 17 replaces it, after a photo of a real wash the owner sent as the target (described in `docs/ENGINE.md`).
+
+- Version 16 again, longer: the graphics were lost once, 1.0 second after returning from another app with a wet wash, phone closed (466 x 678 at 2.99). The work handed over right after the return never finished. The app had been away 17 seconds, as in the loss of an earlier version. A return after 7 minutes in the same test was fine.
+- Same test, page upright (669 x 869): whole page wet 60 frames a second, but painting on Rough 45, slowest frame 34 ms. Why is **not known**; earlier tests painted at 60.
+- Owner on Rough in version 16: grain "still too strong for sure". Version 17 was not merged yet, so its softer grain is still untested. How far wet colors run is "fine for now", also said about version 16.
 
 ### What happens when the phone opens or closes
 
