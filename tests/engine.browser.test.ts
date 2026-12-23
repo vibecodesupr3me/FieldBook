@@ -282,4 +282,61 @@ describe('the engine in a browser', () => {
     expect(result).toEqual(['default', 'low-power', 'high-performance']);
     await page.close();
   }, 60_000);
+
+  it('changes the paper on a new texture, never on one in use, and keeps none behind', async () => {
+    const page = await openEngine();
+    const result = await page.evaluate(async () => {
+      const proto = WebGL2RenderingContext.prototype;
+      const copied: unknown[] = [];
+      let textures = 0;
+      let targets = 0;
+      const { generateMipmap, createTexture, deleteTexture, createFramebuffer, deleteFramebuffer } = proto;
+      proto.generateMipmap = function (kind) {
+        copied.push(this.getParameter(this.TEXTURE_BINDING_2D));
+        return generateMipmap.call(this, kind);
+      };
+      proto.createTexture = function () {
+        textures += 1;
+        return createTexture.call(this);
+      };
+      proto.deleteTexture = function (texture) {
+        textures -= 1;
+        return deleteTexture.call(this, texture);
+      };
+      proto.createFramebuffer = function () {
+        targets += 1;
+        return createFramebuffer.call(this);
+      };
+      proto.deleteFramebuffer = function (target) {
+        targets -= 1;
+        return deleteFramebuffer.call(this, target);
+      };
+      const stages: string[] = [];
+      const make = async (paper: 'cold' | 'rough', onStage?: (stage: string) => void) => {
+        const canvas = document.createElement('canvas');
+        const engine = window.engineModule.createEngine({ auto: false, onStage });
+        await engine.start(canvas, { width: 160, height: 128, paper });
+        engine.resize(160, 128, 1);
+        return { canvas, engine };
+      };
+      const changed = await make('cold', (stage) => stages.push(stage));
+      const before = [textures, targets];
+      for (const paper of ['rough', 'smooth', 'cold', 'rough'] as const) changed.engine.clear(paper);
+      const after = [textures, targets];
+      const picture = changed.canvas.toDataURL();
+      const fresh = await make('rough');
+      return {
+        different: new Set(copied).size === copied.length,
+        before,
+        after,
+        stages: [...new Set(stages)],
+        same: picture === fresh.canvas.toDataURL(),
+      };
+    });
+    expect(result.different).toBe(true);
+    expect(result.after).toEqual(result.before);
+    expect(result.stages).toEqual(['drawn ok', 'smaller copies ok', 'new sheet ok', 'shown ok']);
+    expect(result.same).toBe(true);
+    await page.close();
+  }, 60_000);
 });

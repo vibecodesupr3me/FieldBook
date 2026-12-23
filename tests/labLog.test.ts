@@ -29,7 +29,7 @@ describe('the lab log', () => {
     storage.write('field-book.lab-log', '{broken');
     const log = new LabLog(storage, now);
     for (let i = 0; i < 50; i += 1) log.add(`${i}`);
-    expect(log.all()).toHaveLength(24);
+    expect(log.all()).toHaveLength(40);
     expect(log.all().at(-1)).toContain('49');
   });
 });

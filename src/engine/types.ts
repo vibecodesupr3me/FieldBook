@@ -59,6 +59,8 @@ export interface EngineOptions {
   auto?: boolean;
   /** Something the person must be told, in plain words. */
   onProblem?(message: string): void;
+  /** For the lab's log: how each stage of changing the paper went. Slows that change a little. */
+  onStage?(stage: string): void;
   /**
    * The power setting to ask the browser for. On a phone they all mean the same
    * chip, but Safari keeps one connection for each, and once one has failed it
