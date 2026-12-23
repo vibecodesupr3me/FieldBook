@@ -90,7 +90,7 @@ const frames = (summary: FrameSummary | null) =>
     : 'not measured';
 
 /** Raise this with every change that goes to the phone, so reports can be told apart. */
-export const labVersion = 'Round 3, version 25';
+export const labVersion = 'Round 3, version 26';
 
 export function buildLabReport(
   device: string,

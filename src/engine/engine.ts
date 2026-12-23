@@ -5,7 +5,7 @@ import { GraphicsProblem, makeProgram, makeTarget, makeTexture, type Rect } from
 import { paints } from './paints';
 import { absorbAndScatter, toLinear } from './pigment';
 import * as shaders from './shaders';
-import { takePicture, type Square } from './picture';
+import { square, takePicture, type Square } from './picture';
 import { areaOf, piecesIn, pieceSize, placedOn, scaled, type Size } from './pieces';
 import { storable } from './recording';
 import { Snapshots, type Snapshot } from './snapshots';
@@ -79,6 +79,12 @@ interface Set {
 
 type Graphics = ReturnType<typeof setUp>;
 
+/** Where the painting is drawn before its edges are smoothed. */
+interface Sketch {
+  texture: WebGLTexture;
+  target: WebGLFramebuffer;
+}
+
 /** Everything that lives on the graphics chip for one page. */
 function setUp(gl: WebGL2RenderingContext, columns: number, rows: number) {
   const half = gl.RGBA16F;
@@ -126,6 +132,7 @@ function setUp(gl: WebGL2RenderingContext, columns: number, rows: number) {
       liftOff: makeProgram(gl, vertex, shaders.liftOffFragment),
       fade: makeProgram(gl, vertex, shaders.fadeFragment),
       view: makeProgram(gl, vertex, shaders.viewFragment),
+      smooth: makeProgram(gl, vertex, shaders.smoothFragment),
     },
   };
 }
@@ -170,6 +177,7 @@ export function createEngine({
   let rectBuffer: WebGLBuffer;
   let brushBuffer: WebGLBuffer;
   let paperTexture: WebGLTexture | null = null;
+  let sketch!: Sketch; // as large as the canvas
   let rectShape: WebGLVertexArrayObject;
   let brushShape: WebGLVertexArrayObject;
 
@@ -753,14 +761,15 @@ export function createEngine({
   function draw(rects: Rect[] | null) {
     const { width, height } = canvas;
     const scale = view.zoom * pixelRatio;
-    into(null, width, height);
     if (plain) {
+      into(null, width, height);
       const [red, green, blue] = paperOnScreen;
       gl.clearColor(red!, green!, blue!, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
       return;
     }
     const whole = { x: 0, y: 0, width, height };
+    // `wetRects` leaves a tile around what changes, which is more than smoothing looks at.
     const parts = rects?.map((r) => {
       const x = (r.x * cell - page.width / 2 - view.x) * scale + width / 2;
       const y = (r.y * cell - page.height / 2 - view.y) * scale + height / 2;
@@ -771,7 +780,39 @@ export function createEngine({
         height,
       );
     });
-    drawPainting(width, height, view, scale, true, parts?.filter((part) => part !== null) ?? [whole]);
+    const shown = parts?.filter((part) => part !== null) ?? [whole];
+    into(sketch.target, width, height);
+    drawPainting(width, height, view, scale, true, shown);
+    into(null, width, height);
+    smoothEdges(sketch, whole, scale, { x: 0, y: 0 }, whole, shown);
+  }
+
+  function makeSketch(width: number, height: number): Sketch {
+    const texture = makeTexture(gl, gl.RGBA8, width, height, { filter: gl.LINEAR });
+    return { texture, target: makeTarget(gl, [texture]) };
+  }
+
+  function drop({ texture, target }: Sketch) {
+    gl.deleteFramebuffer(target);
+    gl.deleteTexture(texture);
+  }
+
+  /**
+   * Draws these parts of the sketch into the target that is in place, which begins at `start`
+   * in the sketch. `filled` is how much of the sketch is in use.
+   */
+  function smoothEdges(
+    from: Sketch, size: { width: number; height: number }, scale: number, start: { x: number; y: number },
+    filled: { width: number; height: number }, parts: Rect[],
+  ) {
+    const program = g.programs.smooth;
+    program.use();
+    textures(program, { sketch: from.texture });
+    gl.uniform2f(program.at('size'), size.width, size.height);
+    gl.uniform2f(program.at('start'), start.x, start.y);
+    gl.uniform2f(program.at('filled'), filled.width, filled.height);
+    gl.uniform1f(program.at('cellPixels'), cell * scale);
+    drawRects(parts);
   }
 
   /**
@@ -812,13 +853,22 @@ export function createEngine({
     const long = Math.max(area.width, area.height);
     const scale = Math.min(longEdge ?? long * finishedDetail, largestPicture) / long;
     const size = { width: Math.round(area.width * scale), height: Math.round(area.height * scale) };
-    const drawSquare = (target: WebGLFramebuffer, { x, y, width, height }: Square) => {
+    const reach = Math.ceil(shaders.smoothReach * cell * scale) + 1;
+    const drawSquare = (own: Sketch, target: WebGLFramebuffer, { x, y, width, height }: Square) => {
+      // A little more on each side, because smoothing the edges looks that far.
+      const more = overlap(
+        { x: x - reach, y: y - reach, width: width + 2 * reach, height: height + 2 * reach }, size.width, size.height,
+      )!;
       const middle = {
-        x: area.x + (x + width / 2 - size.width / 2) / scale,
-        y: area.y + (y + height / 2 - size.height / 2) / scale,
+        x: area.x + (more.x + more.width / 2 - size.width / 2) / scale,
+        y: area.y + (more.y + more.height / 2 - size.height / 2) / scale,
       };
+      into(own.target, more.width, more.height);
+      drawPainting(more.width, more.height, middle, scale, false, [{ x: 0, y: 0, width: more.width, height: more.height }]);
       into(target, width, height);
-      drawPainting(width, height, middle, scale, false, [{ x: 0, y: 0, width, height }]);
+      // Rows of the picture count from the top, and those of the chip from the bottom.
+      const start = { x: x - more.x, y: more.y + more.height - y - height };
+      smoothEdges(own, { width, height }, scale, start, more, [{ x: 0, y: 0, width, height }]);
       handOver('picture');
     };
     return new Promise((resolve, reject) => {
@@ -836,13 +886,17 @@ export function createEngine({
         if (!paper) return fail();
         const step = steps;
         loading = (function* () {
+          let own: Sketch | null = null;
           try {
             const put = (pixels: Uint8ClampedArray<ArrayBuffer>, { x, y, width, height }: Square) =>
               paper.putImageData(new ImageData(pixels, width, height), x, y);
-            yield* takePicture(gl, size, drawSquare, put, handOver);
+            const sketched = (own = makeSketch(square + 2 * reach, square + 2 * reach));
+            yield* takePicture(gl, size, (target, where) => drawSquare(sketched, target, where), put, handOver);
           } catch {
             fail();
             return 0;
+          } finally {
+            if (own) drop(own);
           }
           noPictures = noPictures.filter((tell) => tell !== fail);
           sheet.toBlob(
@@ -1181,6 +1235,7 @@ export function createEngine({
       gl.bindBuffer(gl.ARRAY_BUFFER, brushBuffer);
       for (let i = 0; i < 4; i += 1) attribute(i, 3, 12, i * 3);
 
+      sketch = makeSketch(canvas.width, canvas.height);
       paperTexture = null;
       makePaper();
       wipe();
@@ -1217,9 +1272,13 @@ export function createEngine({
       pixelRatio = ratio;
       const wide = Math.max(1, Math.round(width * ratio));
       const tall = Math.max(1, Math.round(height * ratio));
-      if (canvas.width !== wide) canvas.width = wide;
-      if (canvas.height !== tall) canvas.height = tall;
+      const same = canvas.width === wide && canvas.height === tall;
+      if (!same) Object.assign(canvas, { width: wide, height: tall });
       if (!running) return;
+      if (!same) {
+        drop(sketch);
+        sketch = makeSketch(wide, tall);
+      }
       // Draw at once: changing the size empties the canvas.
       draw(null);
     },
@@ -1362,6 +1421,7 @@ export function createEngine({
           ...sets.flatMap((set) => set.textures),
           ...[before, now, finished, scratch, ways].map((picture) => picture.texture),
           paperTexture,
+          sketch.texture,
         ]) {
           gl.deleteTexture(texture);
         }

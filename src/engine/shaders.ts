@@ -461,3 +461,51 @@ void main() {
   color = mix(color * 12.92, 1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, color));
   result = vec4(wetMap ? bands(color, w) : color, 1.0);
 }`;
+
+/** How far around a pixel `smoothFragment` looks, in cells. */
+export const smoothReach = 2.4;
+
+/**
+ * The last thing before the screen. Outlines follow the grid in small steps, so this finds
+ * which way an edge runs, and blends the colors along it, never across. Edges stay as sharp
+ * and as dark as they were. Away from edges nothing changes, and the speckle of a dry brush
+ * stays: there the colors vary a lot, but not from one side to the other.
+ */
+export const smoothFragment = `${head}
+uniform sampler2D sketch;   // the painting as \`viewFragment\` drew it
+uniform vec2 start;         // where this picture begins in the sketch, in pixels
+uniform vec2 filled;        // how much of the sketch is in use
+uniform float cellPixels;
+out vec4 result;
+vec3 look(vec2 at) {
+  return textureLod(sketch, clamp(at, vec2(0.5), filled - 0.5) / vec2(textureSize(sketch, 0)), 0.0).rgb;
+}
+const vec2 near[8] = vec2[8](vec2(1, 0), vec2(0.7071, 0.7071), vec2(0, 1), vec2(-0.7071, 0.7071),
+                             vec2(-1, 0), vec2(-0.7071, -0.7071), vec2(0, -1), vec2(0.7071, -0.7071));
+void main() {
+  vec2 at = gl_FragCoord.xy + start;
+  vec3 here = look(at);
+  // How much each color changes to the right and upwards, seen over a few cells.
+  vec3 right = vec3(0.0), up = vec3(0.0), sum = vec3(0.0);
+  float squares = 0.0;
+  for (int i = 0; i < 8; i++) {
+    vec2 far = (near[i] + near[(i + 1) & 7]) * 0.5412;   // in between
+    vec3 inner = look(at + near[i] * 1.2 * cellPixels), outer = look(at + far * ${smoothReach.toFixed(1)} * cellPixels);
+    right += inner * near[i].x + outer * far.x;
+    up += inner * near[i].y + outer * far.y;
+    sum += inner + outer;
+    squares += dot(inner, inner) + dot(outer, outer);
+  }
+  float across = dot(right, right), along = dot(up, up), both = dot(right, up);
+  // The bumps of the paper stay below this, and the edges of very pale washes above.
+  float edge = smoothstep(0.015, 0.04, sqrt((across + along) / 3.0) / 8.0);
+  // How much of all that variety is one side against the other.
+  float variety = max(squares / 16.0 - dot(sum, sum) / 256.0, 1e-6);
+  edge *= smoothstep(0.55, 0.75, (across + along) / 128.0 / variety);
+  if (edge <= 0.0) { result = vec4(here, 1.0); return; }
+  float angle = 0.5 * atan(2.0 * both, across - along);
+  vec2 way = vec2(-sin(angle), cos(angle)) * cellPixels * 2.0 / 3.0;
+  vec3 blend = here + 0.8007 * (look(at + way) + look(at - way)) + 0.4111 * (look(at + 2.0 * way) + look(at - 2.0 * way))
+             + 0.1353 * (look(at + 3.0 * way) + look(at - 3.0 * way));
+  result = vec4(mix(here, blend / 3.6942, edge), 1.0);
+}`;

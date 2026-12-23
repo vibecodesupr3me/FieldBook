@@ -84,6 +84,11 @@ The paint should behave like watercolor: it flows, blooms, dries, and layers. Th
 - Five returns from another app with wet paint, after 5 to 24 seconds: the graphics stayed each time. On the first one, sideways, the usable height went from 669 to 587 again.
 - Closed fully with wet paint twice, once for two hours: the painting came back in 0.4 seconds both times, nothing damaged.
 - The longest copy took 3.9 seconds. Undo used all of its 189 MB, and had 10 of 17 moments at hand. Undo itself was not tried in this version.
+- Version 25, page upright: pictures of the whole sheet (2853 x 2802, 0.9 MB) took 2.3 seconds, and one of what the screen shows (927 x 1204, 0.2 MB) 0.4 seconds. Saving one to the phone worked. The owner found the edges in it a bit pixelated, which version 26 changes.
+- Same version, "Check recording" with 11 strokes: 5040 steps in 42.5 seconds, and the picture was exactly the same.
+- Painting 61 frames a second, slowest frame 31 ms. Moving the page 60, slowest 18 ms. While copying 59, slowest 69 ms. The speed test was not run.
+- One return from another app with wet paint after 7 seconds, and one with a dry page after 15 seconds: the graphics stayed both times. Closed fully with wet paint, the painting came back in 0.4 seconds, nothing damaged.
+- The owner saw no grey bands around the paper. The color of the strip behind the clock is still **not known**.
 
 ### What happens when the phone opens or closes
 

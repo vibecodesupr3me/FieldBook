@@ -35,7 +35,7 @@ New to coding. Explain decisions in plain language. Say exactly what to click or
 
 Update this section and the current phase at the end of every phase.
 
-**Current phase: 1 (the watercolor engine), in three rounds. Rounds 1 and 2 are done, and the look of paint is approved ("looks way better"). Round 3 has four steps. Saving passed on the Duo in version 22, undo in version 23, and zoom with larger paper in version 24. Step 4, a picture to share and the recording for the replay, is built in version 25 and is ready for the Duo. It is the last step of Phase 1.**
+**Current phase: 1 (the watercolor engine), in three rounds. Rounds 1 and 2 are done, and the look of paint is approved ("looks way better"). Round 3 has four steps. All four passed on the Duo: saving in version 22, undo in 23, zoom with larger paper in 24, a picture to share and the recording in 25. The owner then asked for smoother edges: built in version 26 and ready for the Duo, with a speed test. Phase 1 ends when the owner says it feels like watercolor. Do not start Phase 2 before that.**
 
 - Round 1, speed and feel: `/lab` with paper, six paints, Brush, Water, drying, sliders and a speed test.
 - Round 2, real watercolor: all twelve paints, three papers, Lift, Spatter, seven named demos, wet map, "Dry it", and finer grain, smoother edges and stronger pools of color to match `design/assets/`.
@@ -43,7 +43,8 @@ Update this section and the current phase at the end of every phase.
   1. Saving, wet paint included. Done, passed in version 22 ("How a painting is saved and brought back" in `docs/ENGINE.md`).
   2. Undo and redo, wet paint included, at least 20 steps. Done, passed in version 23 ("Undo and redo" in `docs/ENGINE.md`).
   3. Two fingers zoom and move the page, and the paper grows. Done, passed in version 24 ("The sheet, zoom and moving" in `docs/ENGINE.md`), with the whole page wet at 60 frames a second.
-  4. Export a picture, and record the strokes for the replay. Built in version 25 ("Taking a picture" and "The recording" in `docs/ENGINE.md`); the owner still has to test it.
+  4. Export a picture, and record the strokes for the replay. Done, passed in version 25 ("Taking a picture" and "The recording" in `docs/ENGINE.md`). The replay on the Duo was exactly the same picture.
+  5. Smooth edges instead of small steps, which the owner asked for after seeing a saved picture. Built in version 26 ("Smooth edges" in `docs/ENGINE.md`); the owner still has to test it.
 
 - Done: project setup, publishing, `/check`, and the first run on the Duo. Results are in `docs/BRIEF.md` under "Measured on the Duo".
 - Left to solve in Phase 2: after returning from another app, the open page sometimes loses 82 units at the top until the app is restarted. Folding, or turning the phone in the other app, did not set it off. See `docs/BRIEF.md`.
@@ -67,8 +68,8 @@ Decisions:
 
 Not decided. Ask the owner; the suggestions are only proposals.
 
-- Phase 1, round 3: the first round 2 engines lost Safari's graphics on the Duo (error 37442). **Solved in version 15**: having the chip add up which tiles are wet was the cause, and `src/engine/wetTiles.ts` replaced it. See the last points of `docs/ENGINE.md` before adding any drawing or reading back. Still open: returning from another app with a wet wash sometimes loses the graphics (once in an earlier version, once in version 16, most returns are fine). Version 18 returns gently; **not proven** to help: so far all returns with wet paint were fine, at least sixteen, after 4 to 33 seconds. From version 22 the painting comes back by itself when that happens. That worked once on the Duo, as far as the report shows with the Crash test. Undo uses up to 189 MB more graphics memory from version 23, and the larger sheet about 46 MB more from version 24, so keep watching this.
-- Phase 1: is the grid fine enough? Seen very close, edges show small steps. Zoom stops at 300% because of that, and a picture seen at full size shows them too. A finer grid would be more work for the chip and changes the look, so only if it bothers the owner.
+- Phase 1, round 3: the first round 2 engines lost Safari's graphics on the Duo (error 37442). **Solved in version 15**: having the chip add up which tiles are wet was the cause, and `src/engine/wetTiles.ts` replaced it. See the last points of `docs/ENGINE.md` before adding any drawing or reading back. Still open: returning from another app with a wet wash sometimes loses the graphics (once in an earlier version, once in version 16, most returns are fine). Version 18 returns gently; **not proven** to help: so far all returns with wet paint were fine, at least seventeen, after 4 to 33 seconds. From version 22 the painting comes back by itself when that happens. That worked once on the Duo, as far as the report shows with the Crash test. Undo uses up to 189 MB more graphics memory from version 23, the larger sheet about 46 MB more from version 24, and smooth edges about 11 MB more from version 26, so keep watching this.
+- Phase 1: is the grid fine enough? The small steps along edges did bother the owner, and version 26 smooths them. A finer grid would be more work for the chip and changes the look, so only if that is not enough.
 - Phase 1, round 3: what a picture shows in the app later: the whole sheet, what is on the screen, or cropped around the paint. The lab has the first two. Suggested: decide after the owner tried both.
 - Phase 2: the clock and battery strip takes the right 84 units, where the designs put buttons (such as undo on 06 and 07, and the icons on 01). Closed screens have 382 units of width, not 466. Suggested: move the buttons left and let the paper run under the strip.
 - Phase 2: screens 08 and 15 have no closed layout, and Home (01) has no open one. Suggested: propose them for approval.
