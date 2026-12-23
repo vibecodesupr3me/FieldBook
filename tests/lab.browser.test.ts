@@ -110,7 +110,8 @@ describe('the lab', () => {
     await page.waitForFunction(
       () => [...document.querySelectorAll('button')].find(({ textContent }) => textContent === 'Redo')!.disabled,
     );
-    expect((await picture(page)) === one).toBe(false);
+    // Drawn in one of the next frames, which takes a while on a slow computer.
+    await page.waitForFunction((old) => document.querySelector('canvas')!.toDataURL() !== old, one);
     // The second stroke is in the stored copy by now. Undone and closed at once.
     await page.getByRole('button', { name: 'Tools' }).click();
     await until(page, 'Saved', '.lab-status');
