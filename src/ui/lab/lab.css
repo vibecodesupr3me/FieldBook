@@ -1,0 +1,115 @@
+.lab {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.lab canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.lab-problem {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  width: 300px;
+}
+
+/* Clear of the clock strip on the right and the bar at the bottom. */
+.lab-panel {
+  position: absolute;
+  left: 14px;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(14px, env(safe-area-inset-bottom));
+  max-height: calc(100% - 48px);
+  padding: 12px;
+  border-radius: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--light);
+}
+
+.lab-panel p {
+  font-size: 13px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.lab-settings {
+  min-height: 0;
+  max-height: 300px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.lab-label {
+  display: flex;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+
+.lab input[type='range'] {
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+.lab-tray {
+  display: flex;
+  justify-content: space-between;
+}
+
+.lab-paint {
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  touch-action: manipulation;
+}
+
+.lab-paint[aria-pressed='true'] {
+  box-shadow: 0 0 0 3px var(--ink);
+}
+
+.lab-paint img {
+  display: block;
+  width: 100%;
+}
+
+.lab-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.lab .pill {
+  padding: 0 6px;
+  background: #fff;
+}
+
+.lab .pill.lab-water {
+  background: #cfe6ee;
+}
+
+.lab .pill[aria-pressed='true'] {
+  color: #fff;
+  background: var(--ink);
+}
+
+/* Open phone: the panel stays on the left half, away from the fold. */
+@media (min-width: 560px) {
+  .lab-panel {
+    right: auto;
+    width: min(360px, calc(50% - 38px));
+  }
+}

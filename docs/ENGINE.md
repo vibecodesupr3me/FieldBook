@@ -31,14 +31,14 @@ A starting point, not an order. If something better fits the phone, explain why 
 
 ## Contract
 
-The interface uses only this. Change it when there is a good reason, and update this file when you do.
+`src/engine/types.ts` holds the part built so far; the rest below is still to come. The interface uses only this. Change it when there is a good reason, and update this file when you do.
 
 ```ts
 type PaperKind = 'smooth' | 'cold' | 'rough';
 type Tool = 'brush' | 'water' | 'lift' | 'spatter';
 
 interface PenSample {
-  x: number;        // page units, not screen pixels
+  x: number;        // page units from the center of the page, not screen pixels
   y: number;
   tilt: number;     // 0 upright, 1 lying flat
   azimuth: number;  // radians
@@ -62,7 +62,8 @@ interface WetSummary {
 interface WatercolorEngine {
   start(canvas: HTMLCanvasElement, page: { width: number; height: number; paper: PaperKind }): Promise<void>;
   setPaints(paintIds: string[]): void;               // at most nine
-  growPage(width: number, height: number): void;     // the phone was opened; keeps the painting centered
+  growPage(width: number, height: number): void;     // the phone was opened; keeps the painting centered, never shrinks a side
+  resize(width: number, height: number, pixelRatio: number): void; // the canvas changed size; never touches the painting
   setView(view: { x: number; y: number; zoom: number }): void;
 
   beginStroke(brush: BrushState, first: PenSample): void;
@@ -85,6 +86,8 @@ interface WatercolorEngine {
 }
 ```
 
+`createEngine({ onProblem })` reports trouble in plain words, such as the phone taking back its graphics memory. `setTuning`, `measure`, `advance` and `inspect` exist for `/lab` and the tests.
+
 The mixing area on screens 10 and 11 is a second, small engine on its own canvas, using the same code.
 
 ## Recording
@@ -95,11 +98,22 @@ Record every stroke with its samples, brush and timing, plus a small picture at 
 
 - The mark appears under the Pencil with no visible lag. Draw the wet mark first and let the simulation catch up.
 - 60 frames per second during a normal stroke. Never below 30 with the whole page wet.
-- If it falls behind, lower the simulation detail before dropping frames.
+- If it falls behind, the water slows slightly. Never change the detail during a painting, because undo and Replay would then give a different picture. If the Duo is too slow, choose one coarser grid for everyone.
 - Read all Pencil points between frames (`getCoalescedEvents`) so fast curves stay smooth.
-- At least 20 undo steps.
+- At least 20 undo steps, within a memory limit: one full copy of a wet page is about 36 MB. Store what changed, and rebuild older steps from the recorded strokes.
 
 ## Tests
 
 - Automated: water and paint amounts stay within limits, nothing becomes invalid (NaN), the same strokes give the same picture, and save then load gives back the same page.
 - By eye: the seven demos, compared with the pictures in `design/assets/`. Those show the target softness, edges and grain.
+
+
+## How it works now
+
+- One grid cell is one page unit. Water, twelve floating paints and twelve settled paints sit in seven 16-bit textures. One pass moves them all by a sixtieth of a second.
+- 16-bit numbers are too coarse for slow drying, so values are rounded up or down by chance. The chances come from the cell and the step number, so the same strokes still give the same picture.
+- Paint leaving a cell is exactly what arrives next door, so none is made or lost.
+- The rim of a wash dries faster than the middle. Water flows there to replace it and leaves its paint, which makes the dark edge.
+- Every 30 steps the engine checks which tiles are wet, and only works on those. Dry paint joins the finished picture one block at a time.
+- Drying is about 60 seconds for a full wash (owner's choice). Paint time stops while the app is closed.
+- The tests run the engine in Chrome with software graphics (`tests/engine.browser.test.ts`).

@@ -1,0 +1,127 @@
+// Runs the real engine in a real browser, with graphics done in software.
+import { existsSync } from 'node:fs';
+import { chromium, type Browser, type Page } from 'playwright-core';
+import { createServer, type ViteDevServer } from 'vite';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { WatercolorEngine } from '../src/engine';
+
+declare global {
+  interface Window {
+    engineModule: typeof import('../src/engine');
+    engine: WatercolorEngine;
+    picture(): string;
+    stroke(paintId: string, from: [number, number], to: [number, number]): void;
+  }
+}
+
+const installed = '/opt/pw-browsers/chromium';
+let server: ViteDevServer;
+let browser: Browser;
+
+beforeAll(async () => {
+  server = await createServer({ server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
+  await server.listen();
+  browser = await chromium.launch({
+    ...(existsSync(installed) ? { executablePath: installed } : { channel: 'chrome' }),
+    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+  });
+}, 60_000);
+
+afterAll(async () => {
+  await browser?.close();
+  await server?.close();
+});
+
+async function openEngine(drawBuffers?: number): Promise<Page> {
+  const page = await browser.newPage();
+  const { port } = server.httpServer!.address() as { port: number };
+  await page.goto(`http://127.0.0.1:${port}/FieldBook/index.html`);
+  // As text, because Vitest rewrites imports it can see.
+  await page.evaluate(
+    `import('/FieldBook/src/engine/index.ts').then((module) => { window.engineModule = module; })`,
+  );
+  await page.evaluate(async (limit) => {
+    if (limit) {
+      const proto = WebGL2RenderingContext.prototype;
+      const original = proto.getParameter;
+      proto.getParameter = function (name: number) {
+        return name === this.MAX_DRAW_BUFFERS ? limit : original.call(this, name);
+      };
+    }
+    const { createEngine } = window.engineModule;
+    const canvas = document.createElement('canvas');
+    const engine = createEngine({ auto: false });
+    await engine.start(canvas, { width: 160, height: 128, paper: 'cold' });
+    engine.resize(160, 128, 1);
+    window.engine = engine;
+    window.picture = () => canvas.toDataURL();
+    window.stroke = (paintId, [x, y], [toX, toY]) => {
+      const mix = paintId ? [{ paintId, amount: 1 }] : [];
+      const at = (t: number) => ({
+        x: x + (toX - x) * t, y: y + (toY - y) * t, tilt: 0.8, azimuth: 0, speed: 200, time: 0,
+      });
+      engine.beginStroke(
+        { tool: paintId ? 'brush' : 'water', size: 50, mix, water: 0.8, load: 0.6 },
+        at(0),
+      );
+      for (let i = 1; i <= 10; i += 1) {
+        engine.addSamples([at(i / 10)]);
+        engine.advance(1);
+      }
+      engine.endStroke();
+    };
+  }, drawBuffers);
+  return page;
+}
+
+const paintSomething = () => {
+  window.stroke('teal', [-40, -20], [40, -10]);
+  window.stroke('yellow', [-10, -40], [10, 40]);
+  window.engine.advance(200);
+  return window.picture();
+};
+
+describe('the engine in a browser', () => {
+  it('neither makes nor loses paint while it flows, and stays within limits', async () => {
+    const page = await openEngine();
+    await page.evaluate(paintSomething);
+    const before = await page.evaluate(() => window.engine.inspect());
+    await page.evaluate(() => window.engine.advance(600));
+    const after = await page.evaluate(() => window.engine.inspect());
+    expect(before.paint).toBeGreaterThan(1000);
+    expect(Math.abs(after.paint / before.paint - 1)).toBeLessThan(0.01);
+    expect(after.water).toBeLessThan(before.water);
+    expect(before.mostWater).toBeLessThanOrEqual(4);
+    expect(before.valid && after.valid).toBe(true);
+    await page.close();
+  }, 60_000);
+
+  it('gives the same picture for the same strokes, on simpler graphics chips too', async () => {
+    const pages = await Promise.all([openEngine(), openEngine(4)]);
+    const [one, two] = await Promise.all(pages.map((page) => page.evaluate(paintSomething)));
+    // Not toBe: a failure would print the whole picture.
+    expect(two === one).toBe(true);
+    await pages[0]!.evaluate(() => window.engine.clear());
+    const again = await pages[0]!.evaluate(paintSomething);
+    expect(again === one).toBe(true);
+    await Promise.all(pages.map((page) => page.close()));
+  }, 60_000);
+
+  it('dries completely, keeps the picture and leaves nothing on the wet layer', async () => {
+    const page = await openEngine();
+    const result = await page.evaluate((paint) => {
+      const blank = window.picture();
+      window.engine.setDryingSpeed(8);
+      new Function(`(${paint})()`)();
+      window.engine.advance(900);
+      const picture = window.picture();
+      const amounts = window.engine.inspect();
+      const wet = window.engine.wetness().anyWet;
+      window.engine.advance(60);
+      return { amounts, wet, changed: picture !== blank, still: window.picture() === picture };
+    }, paintSomething.toString());
+    expect(result).toMatchObject({ wet: false, changed: true, still: true });
+    expect(result.amounts).toMatchObject({ water: 0, paint: 0, valid: true });
+    await page.close();
+  }, 60_000);
+});
