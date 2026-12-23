@@ -60,6 +60,10 @@ export interface Platform {
     read(key: string): string | null;
     write(key: string, value: string): boolean;
   };
+  /** Loads the page again, with a clean slate. */
+  reload(): void;
+  /** Keeps the screen from going dark while the page is open, if the phone allows it. */
+  keepAwake(): Promise<void>;
   /** Resolves to false when the browser refuses. */
   copyText(text: string): Promise<boolean>;
 }

@@ -310,4 +310,38 @@ describe('the engine in a browser', () => {
     });
     await page.close();
   }, 60_000);
+
+  it('paints the same picture with every change the crash finder tries', async () => {
+    const page = await openEngine();
+    const pictures = await page.evaluate(async () => {
+      const paint = async (trial?: 'warm' | 'direct' | 'halves' | 'wait' | 'whole') => {
+        const canvas = document.createElement('canvas');
+        const engine = window.engineModule.createEngine({ auto: false, trial });
+        await engine.start(canvas, { width: 160, height: 128, paper: 'cold' });
+        engine.resize(160, 128, 1);
+        const at = (x: number) => ({ x, y: 0, tilt: 0.8, azimuth: 0, speed: 200, time: 0 });
+        engine.beginStroke(
+          { tool: 'brush', size: 50, mix: [{ paintId: 'teal', amount: 1 }], water: 0.8, load: 0.6 },
+          at(-40),
+        );
+        for (let i = 1; i <= 10; i += 1) {
+          engine.addSamples([at(-40 + i * 8)]);
+          engine.advance(1);
+        }
+        engine.endStroke();
+        engine.advance(90);
+        const picture = canvas.toDataURL();
+        engine.stop();
+        return picture;
+      };
+      const usual = await paint();
+      const same: Record<string, boolean> = {};
+      for (const trial of ['warm', 'direct', 'halves', 'wait', 'whole'] as const) {
+        same[trial] = (await paint(trial)) === usual;
+      }
+      return same;
+    });
+    expect(pictures).toEqual({ warm: true, direct: true, halves: true, wait: true, whole: true });
+    await page.close();
+  }, 90_000);
 });

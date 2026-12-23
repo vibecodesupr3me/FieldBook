@@ -54,7 +54,20 @@ export interface Amounts {
   valid: boolean;
 }
 
+/**
+ * One change to how the engine talks to the graphics chip, for finding a crash.
+ * None of them changes the picture.
+ * - warm: use every program once, and wait for it, before the first stroke
+ * - direct: read the wetness straight away instead of through a buffer
+ * - halves: fill four textures at a time instead of seven
+ * - wait: wait for the chip after every step
+ * - whole: draw the whole view each time instead of keeping the last one
+ */
+export type Trial = 'warm' | 'direct' | 'halves' | 'wait' | 'whole';
+
 export interface EngineOptions {
+  /** Only for the crash finder. */
+  trial?: Trial;
   /** False when a test moves time forward itself, with `advance`. */
   auto?: boolean;
   /** Something the person must be told, in plain words. */
@@ -63,7 +76,7 @@ export interface EngineOptions {
 
 /**
  * One engine paints one sheet. For a new sheet, stop it and start another one on
- * a new canvas: wiping a used page made the Duo lose its graphics soon after.
+ * a new canvas.
  */
 export interface WatercolorEngine {
   start(

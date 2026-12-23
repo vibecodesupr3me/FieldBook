@@ -11,7 +11,7 @@ import {
 import { platform } from '../../platform';
 import { demos, makeHand, type Demo } from './demos';
 import { FrameMeter } from './frameMeter';
-import { drawingRatio } from './drawingSize';
+import { drawingRatio, page } from './drawingSize';
 import { LabLog } from './labLog';
 import { settle } from '../settle';
 import { connectInput } from './paintInput';
@@ -20,7 +20,6 @@ import { runSpeedTest, type SpeedResult } from './speedTest';
 
 // As large as the open phone and as tall as the closed one, so folding only
 // shows more or less of the same sheet.
-const page = { width: 951, height: 678 };
 const tools: [Tool, string][] = [
   ['brush', 'Brush'],
   ['water', 'Water'],
