@@ -1,36 +1,24 @@
-// Reads the painting off the graphics chip in small squares, so it can be kept.
+// Reads the painting off the graphics chip in small pieces, so that it can be stored.
 //
-// Wet paint moves on while it is being read, and one square only makes sense next to
-// its neighbors of the same moment. So a copy first freezes the wet layer in textures
-// of its own. The finished picture never influences the water, so it is read as it is
-// by then, and every piece says at which step that was.
-import { makeTarget, makeTexture, type Rect } from './gl';
-import { areaOf, pieceCount, pieceSize, piecesIn, scaled } from './pieces';
-import type { CopyReceiver, EngineState, Piece } from './types';
+// The wet layer makes sense only as it was at one moment, because water runs from cell
+// to cell. A copy takes a few seconds, so it starts from a snapshot of that moment.
+import type { Snapshot, Snapshots } from './snapshots';
+import { areaOf, pieceSize, scaled } from './pieces';
+import type { CopyReceiver, Piece } from './types';
 
 /** Steps of paint time between copies: what has to be painted again after a crash. */
 const copyEvery = 300;
+/** The same while paint only dries. Then a crash only leaves it a little wetter. */
+const copyDryingEvery = 900;
 /** Pieces the chip is working on at the same time. */
 const mostAsked = 2;
-/** Pieces the receiver may still be busy with. */
+/** Pieces read but not stored yet, so a slow phone does not pile them up. */
 const mostUnkept = 4;
 
-/** The painting as it is now. */
-export interface Moment {
-  step: number;
-  /** Nothing is wet or waiting. */
-  still: boolean;
-  /** W, P0-2, D0-2 */
-  textures: WebGLTexture[];
-  /** Which of those can hold anything. */
-  used: boolean[];
-  /** The only parts of the wet layer that are not blank, in cells. */
-  wet(): Rect[];
-  /** What the engine knows besides the textures. */
-  state(): EngineState;
-}
-
-type Place = Pick<Piece, 'layer' | 'index'>;
+type Place = Omit<Piece, 'parts'> & {
+  /** Its number within the wet pieces of the snapshot. */
+  w: number;
+};
 
 interface Asked extends Omit<Piece, 'parts'> {
   buffer: WebGLBuffer;
@@ -40,17 +28,14 @@ interface Asked extends Omit<Piece, 'parts'> {
 }
 
 export class Copier {
-  private readonly frozen: { texture: WebGLTexture; target: WebGLFramebuffer }[];
-  private readonly source: WebGLFramebuffer;
   private readonly type: number;
   private readonly bytes: number;
-  /** Pieces of the finished picture that changed since they were last read. */
-  private readonly changedPieces: Uint8Array;
   private spare: WebGLBuffer[] = [];
   private asked: Asked[] = [];
-  private queue: Place[] | null = null;
-  private used: boolean[] = [];
+  /** The copy that is being made, and what of it is still to be read. */
+  private copy: { snapshot: Snapshot | null; queue: Place[] } | null = null;
   private copied: number | null = null;
+  private touched = true;
   private unkept = 0;
 
   constructor(
@@ -59,16 +44,11 @@ export class Copier {
     private readonly rows: number,
     /** Pixels in a cell of the finished picture. */
     private readonly detail: number,
-    private readonly finished: WebGLFramebuffer,
+    finished: WebGLFramebuffer,
+    private readonly snapshots: Snapshots,
     private readonly receiver: CopyReceiver,
     private readonly note: (what: string) => void,
   ) {
-    this.frozen = Array.from({ length: 7 }, () => {
-      const texture = makeTexture(gl, gl.RGBA16F, columns, rows);
-      return { texture, target: makeTarget(gl, [texture]) };
-    });
-    this.source = gl.createFramebuffer();
-    this.changedPieces = new Uint8Array(pieceCount(columns, rows));
     // Half numbers are what the textures hold. Whole ones work everywhere, at twice the size.
     gl.bindFramebuffer(gl.FRAMEBUFFER, finished);
     const half = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_TYPE) === gl.HALF_FLOAT;
@@ -76,34 +56,57 @@ export class Copier {
     this.bytes = half ? 2 : 4;
   }
 
-  /** The finished picture changed here, in its own pixels. */
-  changed(pixels: Rect) {
-    for (const index of piecesIn(scaled(pixels, 1 / this.detail), this.columns)) {
-      this.changedPieces[index] = 1;
+  /** Something was done to the painting, so the next copy should not wait long. */
+  touch() {
+    this.touched = true;
+  }
+
+  /** The page went to another moment, so the stored copy is of no use: make one at once. */
+  startOver() {
+    this.cancel();
+    this.copied = null;
+  }
+
+  /** Gives up the copy that is being made. False when there is none. */
+  cancel(): boolean {
+    if (!this.copy) return false;
+    this.letGo();
+    this.copy = null;
+    this.copied = null;
+    for (const { buffer, done } of this.asked) {
+      this.gl.deleteSync(done);
+      this.spare.push(buffer);
     }
+    this.asked = [];
+    return true;
   }
 
   /**
-   * One frame's worth of reading. Never call this during a stroke. True while there is
-   * more to do.
+   * One frame's worth of reading. Never call this during a stroke. `still` when nothing
+   * moves any more. True while there is more to do.
    */
-  work(moment: Moment): boolean {
+  work(step: number, still: boolean, take: () => Snapshot | null): boolean {
     this.collect();
-    if (!this.queue) {
+    if (!this.copy) {
       // The copy before must be stored to its very end, so two are never on their way at once.
       if (this.unkept > 0) return true;
       const last = this.copied;
-      if (moment.step === (last ?? 0)) return false;
-      if (last !== null && !moment.still && moment.step - last < copyEvery) return true;
-      this.freeze(moment);
+      if (step === (last ?? 0)) return false;
+      const wait = this.touched ? copyEvery : copyDryingEvery;
+      if (last !== null && !still && step - last < wait) return true;
+      const snapshot = take();
+      if (!snapshot) return true;
+      this.begin(snapshot, step);
     }
-    const { queue } = this;
-    if (queue && queue.length > 0) {
+    const { queue } = this.copy!;
+    if (queue.length > 0) {
       if (this.asked.length < mostAsked && this.asked.length + this.unkept < mostUnkept) {
-        this.ask(queue.shift()!, moment.step);
+        this.ask(queue.shift()!);
+        if (queue.length === 0) this.letGo();
       }
     } else if (this.asked.length === 0 && this.unkept === 0) {
-      this.queue = null;
+      this.letGo();
+      this.copy = null;
       this.waitFor(this.receiver.end());
     }
     return true;
@@ -116,85 +119,74 @@ export class Copier {
       gl.deleteBuffer(buffer);
     });
     this.spare.forEach((buffer) => gl.deleteBuffer(buffer));
-    this.frozen.forEach(({ texture, target }) => {
-      gl.deleteFramebuffer(target);
-      gl.deleteTexture(texture);
-    });
-    gl.deleteFramebuffer(this.source);
     this.asked = [];
     this.spare = [];
-    this.queue = null;
+    this.copy = null;
   }
 
-  private waitFor(storing: Promise<void>, failed = () => {}) {
+  private letGo() {
+    if (this.copy?.snapshot) this.snapshots.release(this.copy.snapshot);
+    if (this.copy) this.copy.snapshot = null;
+  }
+
+  private waitFor(storing: Promise<void>) {
     this.unkept += 1;
-    const over = () => (this.unkept -= 1);
-    storing.then(over, () => {
-      over();
-      failed();
-    });
+    const over = () => void (this.unkept -= 1);
+    storing.then(over, over);
   }
 
-  private freeze({ step, textures, used, wet, state }: Moment) {
-    const { gl } = this;
-    const wetPieces = [...new Set(wet().flatMap((rect) => piecesIn(rect, this.columns)))];
-    if (wetPieces.length > 0) {
-      // Whole pieces, also where only a corner of one is wet: all of it is read.
-      const areas = wetPieces.map((index) => areaOf(index, this.columns, this.rows));
-      const x = Math.min(...areas.map((r) => r.x));
-      const y = Math.min(...areas.map((r) => r.y));
-      const right = Math.max(...areas.map((r) => r.x + r.width));
-      const top = Math.max(...areas.map((r) => r.y + r.height));
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.source);
-      this.frozen.forEach(({ target }, i) => {
-        if (!used[i]) return;
-        gl.framebufferTexture2D(
-          gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, textures[i]!, 0,
-        );
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, target);
-        gl.blitFramebuffer(x, y, right, top, x, y, right, top, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-      });
-      this.note('freeze');
-    }
-    const dryPieces = [...this.changedPieces.keys()].filter((index) => this.changedPieces[index]);
-    this.used = [...used];
+  private begin(snapshot: Snapshot, step: number) {
     this.copied = step;
-    this.queue = [
-      ...wetPieces.map((index): Place => ({ layer: 'wet', index })),
-      ...dryPieces.map((index): Place => ({ layer: 'dry', index })),
+    this.touched = false;
+    const pieces: Place[] = [
+      ...snapshot.wet.map((index, w): Place => ({ layer: 'wet', index, version: 0, w })),
+      ...[...snapshot.versions].flatMap((version, index): Place[] =>
+        version === 0 ? [] : [{ layer: 'dry', index, version, w: 0 }],
+      ),
     ];
-    this.receiver.begin({ step, pieces: this.queue, state: state() });
+    this.receiver.begin({
+      state: snapshot.state,
+      pieces: pieces.map(({ layer, index, version }) => ({ layer, index, version })),
+    });
+    const queue = pieces.filter(
+      ({ layer, index, version }) => layer === 'wet' || !this.receiver.has(index, version),
+    );
+    this.copy = { snapshot, queue };
   }
 
   /** Asks the chip for one piece, without waiting for it. */
-  private ask({ layer, index }: Place, now: number) {
-    const { gl } = this;
+  private ask({ layer, index, version, w }: Place) {
+    const { gl, snapshots } = this;
+    const snapshot = this.copy!.snapshot!;
     const wet = layer === 'wet';
-    const area = scaled(areaOf(index, this.columns, this.rows), wet ? 1 : this.detail);
-    const { x, y, width, height } = area;
+    const { width, height } = scaled(areaOf(index, this.columns, this.rows), wet ? 1 : this.detail);
     const numbers = width * height * 4;
-    const lengths = wet ? this.used.map((used) => (used ? numbers : 0)) : [numbers];
+    const lengths = wet
+      ? Array.from({ length: 7 }, (_, kind) => (snapshot.kinds.includes(kind) ? numbers : 0))
+      : [numbers];
 
     let buffer = this.spare.pop();
     if (!buffer) {
       buffer = gl.createBuffer();
-      const most = pieceSize ** 2 * 4 * Math.max(this.frozen.length, this.detail ** 2);
+      const most = pieceSize ** 2 * 4 * Math.max(7, this.detail ** 2);
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
       gl.bufferData(gl.PIXEL_PACK_BUFFER, most * this.bytes, gl.STREAM_READ);
     }
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
     let offset = 0;
-    lengths.forEach((length, i) => {
+    lengths.forEach((length, kind) => {
       if (length === 0) return;
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, wet ? this.frozen[i]!.target : this.finished);
+      const { target, x, y } = wet
+        ? snapshots.wetAt(snapshot, w, snapshot.kinds.indexOf(kind))
+        : snapshots.finishedAt(index, version);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target);
       gl.readPixels(x, y, width, height, gl.RGBA, this.type, offset);
       offset += length * this.bytes;
     });
     // Left in place, this would catch every later reading.
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-    if (!wet) this.changedPieces[index] = 0;
     const done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
-    this.asked.push({ layer, index, step: wet ? this.copied! : now, buffer, done, lengths });
+    this.asked.push({ layer, index, version, buffer, done, lengths });
     this.note(`read ${layer} ${index}`);
   }
 
@@ -219,11 +211,8 @@ export class Copier {
       // What is read while the graphics vanish is all zeros, which would look like bare paper.
       if (gl.isContextLost()) return;
       this.spare.push(first.buffer);
-      const { layer, index, step } = first;
-      // A piece of the finished picture that could not be stored has to be read again.
-      this.waitFor(this.receiver.keep({ layer, index, step, parts }), () => {
-        if (layer === 'dry') this.changedPieces[index] = 1;
-      });
+      const { layer, index, version } = first;
+      this.waitFor(this.receiver.keep({ layer, index, version, parts }));
     }
   }
 }

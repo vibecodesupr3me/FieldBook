@@ -19,6 +19,25 @@ void main() {
   gl_Position = vec4((rect.xy + corner * rect.zw) / size * 2.0 - 1.0, 0.0, 1.0);
 }`;
 
+/** Moves rectangles from one texture to another, number for number. */
+export const moveVertex = `${head}
+layout(location=0) in vec4 rect;
+layout(location=1) in vec2 start;
+uniform vec2 size;
+out vec2 at;
+void main() {
+  vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+  at = start + corner * rect.zw;
+  gl_Position = vec4((rect.xy + corner * rect.zw) / size * 2.0 - 1.0, 0.0, 1.0);
+}`;
+export const moveFragment = `${head}
+uniform sampler2D source;
+in vec2 at;
+out vec4 result;
+void main() {
+  result = texelFetch(source, ivec2(floor(at)), 0);
+}`;
+
 const kubelkaMunk = `
 uniform mat4x3 absorb[3];
 uniform mat4x3 scatter[3];

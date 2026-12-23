@@ -122,18 +122,25 @@
   grid-template-columns: repeat(4, 1fr);
 }
 
-.lab .lab-show {
-  background: var(--light);
+.lab-show {
   position: absolute;
   left: 14px;
   bottom: max(14px, env(safe-area-inset-bottom));
-  min-width: 80px;
+  grid-template-columns: repeat(3, 84px);
 }
 
 .lab .pill {
   padding: 0 6px;
   background: #fff;
   white-space: nowrap;
+}
+
+.lab .lab-show .pill {
+  background: var(--light);
+}
+
+.lab .pill:disabled {
+  color: color-mix(in srgb, currentColor 40%, transparent);
 }
 
 .lab .pill[aria-pressed='true'] {

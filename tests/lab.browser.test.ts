@@ -81,6 +81,53 @@ describe('the lab', () => {
     await page.close();
   });
 
+  it('goes back and forward with Undo and Redo, also right before it is closed', async () => {
+    const page = await browser.open('engineModule', 'engine/index.ts');
+    await page.setViewportSize({ width: 470, height: 678 });
+    const lab = new URL('lab/index.html', page.url()).href;
+    await page.goto(lab);
+    await until(page, 'Dry. Saved', '.lab-status');
+    const undo = page.getByRole('button', { name: 'Undo' });
+    const redo = page.getByRole('button', { name: 'Redo' });
+    expect([await undo.isEnabled(), await redo.isEnabled()]).toEqual([false, false]);
+    const stroke = async (y: number) => {
+      await page.mouse.move(100, y);
+      await page.mouse.down();
+      await page.mouse.move(300, y + 20, { steps: 6 });
+      await page.mouse.up();
+    };
+    await stroke(80);
+    await page.getByRole('button', { name: 'Dry it' }).click();
+    await until(page, 'Dry. Saved', '.lab-status');
+    const one = await stillPicture(page);
+    await stroke(200);
+    await until(page, 'Wet', '.lab-status');
+    await undo.click();
+    await until(page, 'Dry', '.lab-status');
+    expect((await stillPicture(page)) === one).toBe(true);
+    await page.getByRole('button', { name: 'Hide' }).click();
+    await redo.click();
+    await page.waitForFunction(
+      () => [...document.querySelectorAll('button')].find(({ textContent }) => textContent === 'Redo')!.disabled,
+    );
+    // Drawn in one of the next frames, which takes a while on a slow computer.
+    await page.waitForFunction((old) => document.querySelector('canvas')!.toDataURL() !== old, one);
+    // The second stroke is in the stored copy by now. Undone and closed at once.
+    await page.getByRole('button', { name: 'Tools' }).click();
+    await until(page, 'Saved', '.lab-status');
+    await page.waitForTimeout(3000);
+    await undo.click();
+    await page.waitForTimeout(700);
+    await page.goto('about:blank');
+    await page.goto(lab);
+    await until(page, 'Your painting is back.');
+    await until(page, 'Dry. Saved', '.lab-status');
+    await page.getByRole('button', { name: 'Hide' }).click();
+    const hidden = await stillPicture(page);
+    expect(hidden === one).toBe(true);
+    await page.close();
+  });
+
   it('never paints a speed test on the painting, not even when the graphics are refused', async () => {
     const page = await browser.open('engineModule', 'engine/index.ts');
     await page.setViewportSize({ width: 470, height: 678 });
@@ -123,7 +170,8 @@ describe('the lab', () => {
               const store = opening.result.transaction('files', 'readwrite').objectStore('files');
               const reading = store.get('painting/latest');
               reading.onsuccess = () => {
-                store.put({ ...reading.result, state: { format: 99 } }, 'painting/latest').onsuccess = () => {
+                const copies = [{ number: 1, state: { format: 99 }, pieces: [] }];
+                store.put({ ...reading.result, copies }, 'painting/latest').onsuccess = () => {
                   opening.result.close();
                   resolve(reading.result.id);
                 };

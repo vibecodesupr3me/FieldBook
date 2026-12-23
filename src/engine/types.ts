@@ -48,6 +48,17 @@ export interface Tuning {
   drySpeed: number;
 }
 
+/** How far undo and redo can go now. */
+export interface History {
+  back: number;
+  forward: number;
+  /** Going back so far that it has to be painted again. The page takes no paint meanwhile. */
+  working: boolean;
+  /** For the lab: moments that are at hand, and megabytes they use. */
+  ready: number;
+  megabytes: number;
+}
+
 /** What is on the wet layer, for tests. */
 export interface Amounts {
   water: number;
@@ -66,30 +77,38 @@ export interface Piece {
   layer: 'wet' | 'dry';
   /** Counted from the corner of the page, row by row. */
   index: number;
-  /** The step at which it looked like this. */
-  step: number;
+  /** Every look of a dry piece has its own number, so it needs storing only once. Wet ones have 0. */
+  version: number;
   /** One for each texture: seven when wet, one when dry. Null where it holds nothing. */
   parts: (Uint16Array | Float32Array | null)[];
 }
 
 /** Something that changes the painting. */
 export type Deed =
-  | { kind: 'begin'; brush: BrushState; first: PenSample }
+  /** `moment` is the number of the moment just before it, for undo. */
+  | { kind: 'begin'; brush: BrushState; first: PenSample; moment?: number }
   | { kind: 'add'; samples: PenSample[] }
   | { kind: 'end' }
   | { kind: 'dry' }
   | { kind: 'drying'; multiplier: number }
-  | { kind: 'tuning'; tuning: Partial<Tuning> };
+  | { kind: 'tuning'; tuning: Partial<Tuning> }
+  /** Undo or redo: back to the moment `to`. The one that is left here is `moment`. */
+  | { kind: 'jump'; to: number; moment: number };
 
 /** With the step before which it was done. The same actions at the same steps paint the same picture. */
 export type Action = Deed & { step: number };
 
+/** What to do again, without what was undone. At a skip, the steps go on counting from `to`. */
+export type Replay = Action | { kind: 'skip'; step: number; to: number };
+
 /** What the engine knows besides its textures. Only for the engine itself: store it as it is. */
 export interface EngineState {
   /** Raise this when older paintings can no longer be put back as they are. */
-  format: 1;
+  format: 1 | 2;
   steps: number;
   strokes: number;
+  /** The highest number given to a moment. */
+  moments?: number;
   dryingSpeed: number;
   tuning: Tuning;
   mixture: Float32Array;
@@ -105,24 +124,26 @@ export interface EngineState {
 export interface SavedPainting {
   /** Null for an empty page on which nothing had been done yet. */
   state: EngineState | null;
-  /** The wet layer of that moment. The finished picture may be from later. */
   pieces: readonly Piece[];
-  actions: readonly Action[];
+  /** From `pathOf`. */
+  actions: readonly Replay[];
 }
 
 /**
  * Gets a copy of the painting, a piece at a time, again and again while it changes.
- * Each copy has the whole wet layer, and only what changed in the finished picture.
+ * Each copy has the whole wet layer, and of the finished picture only what was not kept yet.
  */
 export interface CopyReceiver {
   /** Something is about to be done. Never called for what `load` paints again. */
   did(action: Action): void;
-  /** A copy starts, of the page as it is at this step. These pieces will follow. */
-  begin(copy: {
-    step: number;
-    pieces: readonly Pick<Piece, 'layer' | 'index'>[];
-    state: EngineState;
-  }): void;
+  /**
+   * A copy starts, of the page as it is at this moment. All its pieces are listed. They
+   * follow one by one, except those that `has` knows. When another copy starts before the
+   * end of this one, this one was given up.
+   */
+  begin(copy: { state: EngineState; pieces: readonly Omit<Piece, 'parts'>[] }): void;
+  /** Whether this look of a dry piece was kept before. */
+  has(index: number, version: number): boolean;
   /** Resolves when the piece is stored. The engine reads no further ahead than a few pieces. */
   keep(piece: Piece): Promise<void>;
   /** All pieces were handed over. Resolves when the whole copy is stored. */
@@ -134,6 +155,8 @@ export interface EngineOptions {
   copyTo?: CopyReceiver;
   /** False when a test moves time forward itself, with `advance`. */
   auto?: boolean;
+  /** For tests: how many pieces of the picture undo may put away. */
+  undoRoom?: number;
   /** Something the person must be told, in plain words. */
   onProblem?(message: string): void;
 }
@@ -167,6 +190,11 @@ export interface WatercolorEngine {
   /** Everything wet dries where it is. */
   dryNow(): void;
   wetness(): WetSummary;
+  /** Back to just before the last stroke, wet paint included. The settings stay. */
+  undo(): void;
+  /** Back to where the last undo left off, until something new is painted. */
+  redo(): void;
+  history(): History;
   /** Three bands over the picture: shiny, damp, nearly dry. */
   showWetMap(on: boolean): void;
 
