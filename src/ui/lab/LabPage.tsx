@@ -14,7 +14,7 @@ import { FrameMeter } from './frameMeter';
 import { drawingRatio } from './drawingSize';
 import { LabLog } from './labLog';
 import { connectInput } from './paintInput';
-import { buildLabReport, sliders, startSettings } from './settings';
+import { buildLabReport, labVersion, sliders, startSettings } from './settings';
 import { runSpeedTest, type SpeedResult } from './speedTest';
 
 // As large as the open phone and as tall as the closed one, so folding only
@@ -32,7 +32,8 @@ const papers: [PaperKind, string][] = [
   ['rough', 'Rough'],
 ];
 /** Waits before asking the phone for graphics memory again, in milliseconds. */
-const patience = [1500];
+const asking = 'Waiting for the phone to lend its graphics. This can take ten seconds.';
+const patience = [500, 1500, 3000, 5000];
 const log = new LabLog(platform.storage);
 const swatches = import.meta.glob<string>('../../../design/assets/swatch-*.webp', {
   eager: true,
@@ -124,14 +125,33 @@ export function LabPage() {
     };
     const observer = new ResizeObserver(fit);
 
-    engine
-      .start(canvas, { ...page, paper })
+    // Never ask for graphics from the background: iOS refuses, and may go on refusing.
+    let stopWaiting = () => {};
+    const inFront = new Promise<void>((resolve) => {
+      if (platform.isInFront()) return resolve();
+      log.add('waiting to be in front');
+      stopWaiting = platform.onFrontChange((now) => now && resolve());
+    });
+    const stopFront = platform.onFrontChange((now) => {
+      log.add(now ? 'came to the front' : 'went to the background');
+      if (now) engine.wake();
+      else engine.rest();
+    });
+
+    inFront
+      .then(() => {
+        stopWaiting();
+        if (left) throw new Error('left');
+        return engine.start(canvas, { ...page, paper });
+      })
       .then(() => {
         if (left) return;
         engineRef.current = engine;
+        setMessage((now) => (now === asking ? hint : now));
         applySettings(engine);
         engine.showWetMap(wetMap);
         observer.observe(canvas);
+        if (!platform.isInFront()) engine.rest(); // left while it was starting
         disconnect = connectInput(canvas, engine, () => brush.current, (now) => {
           painting = now;
           if (now) strokes += 1;
@@ -143,9 +163,11 @@ export function LabPage() {
         log.add(`refused: ${error instanceof GraphicsProblem ? error.detail : String(error)}`);
         const wait = triesLeft.current.shift();
         if (error instanceof GraphicsProblem && wait !== undefined) {
+          setMessage(asking);
           retry = setTimeout(() => setSheet((n) => n + 1), wait);
           return;
         }
+        setMessage(hint);
         setProblem({
           message: error instanceof Error ? error.message : 'The paper could not start.',
           detail: error instanceof GraphicsProblem ? error.detail : 'unexpected error',
@@ -163,12 +185,14 @@ export function LabPage() {
       setStatus(anyWet ? `Wet, about ${Math.max(1, Math.ceil(secondsUntilDry))} s` : 'Dry');
     }, 500);
     const diary = setInterval(() => {
-      if (!engineRef.current || document.hidden) return;
+      if (!engineRef.current || !platform.isInFront()) return;
       const seconds = Math.round((performance.now() - started) / 1000);
       log.still(`${doing.current}, ${seconds} s, ${strokes} strokes, ${engine.wetness().anyWet ? 'wet' : 'dry'}`);
     }, 2000);
     return () => {
       left = true;
+      stopWaiting();
+      stopFront();
       clearInterval(diary);
       clearTimeout(retry);
       cancelAnimationFrame(frame);
@@ -251,15 +275,16 @@ export function LabPage() {
             Start again
           </button>
           <p>
-            After a crash the phone may refuse until it is restarted. Turn it off and on, then come
-            back here. If it happens again, tap Copy details and paste them to Claude.
+            Safari can go on refusing until it is quit. Close Field Book and Safari fully in the app
+            switcher, then open Field Book again. If that fails too, restart the phone. Please also
+            tap Copy details and paste them to Claude.
           </p>
           <button className="pill light" onClick={copy}>
             Copy details
           </button>
           <p>
             <small>
-              Round 2, fourth version. {problem.detail}. {log.all().slice(-3).join('; ')}
+              {labVersion}. {problem.detail}. {log.all().slice(-3).join('; ')}
             </small>
           </p>
         </div>

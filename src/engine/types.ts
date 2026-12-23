@@ -84,6 +84,13 @@ export interface WatercolorEngine {
   /** A new sheet, on another paper if one is given. */
   clear(paper?: PaperKind): void;
 
+  /**
+   * Call when the app goes to the background: finishes the work in hand, then
+   * leaves the graphics alone. The painting stays, and wet paint waits.
+   */
+  rest(): void;
+  /** Call when the app is in front again. Reports a problem if the graphics were lost. */
+  wake(): void;
   /** Moves the paint on by this many steps at once, 60 to a second. Only for tests. */
   advance(steps: number): void;
   inspect(): Amounts;

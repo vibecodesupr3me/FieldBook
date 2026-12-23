@@ -46,6 +46,10 @@ export interface Platform {
   fold(): FoldInfo;
   /** Calls back when the size, rotation or fold changes. Returns a stop function. */
   onScreenChange(callback: () => void): () => void;
+  /** Whether the app is in front, so it may use the graphics. */
+  isInFront(): boolean;
+  /** Tells when the app goes to the background and comes back. Returns a stop function. */
+  onFrontChange(callback: (inFront: boolean) => void): () => void;
   /**
    * The person went to another page, and came back to this one still in memory.
    * Closing the app does not count. Returns a stop function.

@@ -45,6 +45,9 @@ const frames = (summary: FrameSummary | null) =>
     ? `${summary.perSecond} frames/s, slowest frame ${summary.slowest} ms, ${summary.frames} frames`
     : 'not measured';
 
+/** Raise this with every change that goes to the phone, so reports can be told apart. */
+export const labVersion = 'Round 2, version 5';
+
 export function buildLabReport(
   device: string,
   screen: ScreenInfo,
@@ -55,7 +58,8 @@ export function buildLabReport(
   log: string[],
 ): string {
   return [
-    'FIELD BOOK PAINT LAB, ROUND 2',
+    'FIELD BOOK PAINT LAB',
+    labVersion,
     `Device: ${device}`,
     `Usable size: ${screen.viewport.width} x ${screen.viewport.height}, pixel ratio ${screen.pixelRatio}`,
     `While painting: ${frames(painting)}`,

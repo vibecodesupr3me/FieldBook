@@ -179,6 +179,7 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
   let lastFrame = 0;
   let owed = 0; // seconds of paint time not simulated yet
   let running = false;
+  let resting = false; // the app is in the background
 
   // --- Drawing helpers ---
 
@@ -543,7 +544,7 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
 
   function onFrame(time: number) {
     frame = 0;
-    if (!running || gl.isContextLost()) return;
+    if (!running || resting || gl.isContextLost()) return;
     // After a pause, such as the app being closed, paint time goes on from where it was.
     const passed = lastFrame ? Math.min((time - lastFrame) / 1000, 0.1) : 0;
     lastFrame = time;
@@ -562,7 +563,7 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
   }
 
   function schedule() {
-    if (auto && running && !frame) frame = requestAnimationFrame(onFrame);
+    if (auto && running && !resting && !frame) frame = requestAnimationFrame(onFrame);
   }
 
   function refresh() {
@@ -800,6 +801,29 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
         });
       });
       return amounts;
+    },
+
+    rest() {
+      if (!running || resting) return;
+      resting = true;
+      cancelAnimationFrame(frame);
+      frame = 0;
+      // Wait for work already handed over, so none of it runs in the background.
+      if (!gl.isContextLost()) gl.finish();
+    },
+
+    wake() {
+      if (!running || !resting) return;
+      resting = false;
+      lastFrame = 0;
+      // Safari does not always say that it took the graphics away.
+      if (gl.isContextLost()) {
+        running = false;
+        onProblem?.(lostMessage);
+        return;
+      }
+      redrawAll = true;
+      schedule();
     },
 
     stop() {

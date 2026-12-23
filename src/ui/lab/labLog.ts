@@ -3,7 +3,7 @@
 import type { Platform } from '../../platform';
 
 const key = 'field-book.lab-log';
-const longest = 14;
+const longest = 24;
 
 export class LabLog {
   private lines: string[];
