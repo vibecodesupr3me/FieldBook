@@ -59,6 +59,10 @@ The paint should behave like watercolor: it flows, blooms, dries, and layers. Th
 - Owner on version 18: Cold with touching wet colors "looks way better", with "Paper shows in the paint" at 34%. Wet paper should be "slightly more noticeable": it was lost from sight after two or three strokes of water. Version 19 shows it until it is dry.
 - Version 19, page upright: painting 61 frames a second, slowest frame 18 ms. One return with wet paint, after 5 seconds, was fine.
 - Owner on version 19: "don't make the water affect the tone of the paint itself, I just need a visual representation of when the paper is wet". The muddy sample was the Wet map left on; without it the dry colors were clean. Version 20 also takes a slight blue shift off very pale wet paint.
+- Version 20, phone open: painting 61 frames a second, slowest frame 18 ms, also with about three quarters of the page wet (497,000 of 645,000 cells). Five returns with wet paint, after 32, 15, 27, 15 and 33 seconds, all kept the graphics. "Wet paper shows" stayed at 100%.
+- In the same test the usable height went from 669 to 587 on the first return from another app and stayed there. That is the second time a return, not only a fold, came with the empty band. The owner does not think the phone was folded.
+- Retest: folding the phone and opening it again, with a wet painting, kept it wet and kept the full height of 669. So folding alone does not cause the band.
+- Held upright, the page is always 869 tall, also on a fresh start, while the screen is 951. The missing 82 is a strip at the top that iOS keeps for the clock. The band on the sideways phone is also 82, so it may be that same strip, left over. The owner tried turning the phone upright in another app and coming back sideways: no band. What sets it off is **not known**. Things to try when it shows up again: `apple-mobile-web-app-status-bar-style` set to `black-translucent` (may need adding to the Home Screen again, and may turn the clock white), or giving the page behind the strip the color of the paper.
 
 ### What happens when the phone opens or closes
 
