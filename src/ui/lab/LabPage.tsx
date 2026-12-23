@@ -63,6 +63,7 @@ export function LabPage() {
   const [sheet, setSheet] = useState(0);
   // For the log: what was going on when something went wrong.
   const doing = useRef('painting');
+  const sheetTime = useRef(0);
   const triesLeft = useRef([...patience]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('Dry');
@@ -109,20 +110,27 @@ export function LabPage() {
   useEffect(() => {
     const canvas = canvasRef.current!;
     let gone = false;
+    let strokes = 0;
+    let cameBack = 0;
+    let strokeTime = 0;
     const power = powers[asked % powers.length]!;
     const engine = createEngine({
       power,
       onStage: (stage) => log.add(`  ${stage}`),
       onProblem: (message) => {
         gone = true;
-        log.add(`lost during ${doing.current}`);
+        const now = performance.now();
+        const ago = (when: number) => (when ? `${((now - when) / 1000).toFixed(1)} s` : 'never');
+        log.add(
+          `lost during ${doing.current}; back in front ${ago(cameBack)} ago, new sheet ${ago(sheetTime.current)} ago, stroke ${strokes} began ${ago(strokeTime)} ago`,
+        );
+        for (const line of engine.workReport()) log.add(`  ${line}`);
         setProblem({ message, detail: 'context lost while in use' });
       },
     });
     let retry: ReturnType<typeof setTimeout> | undefined;
     let left = false;
     let painting = false;
-    let strokes = 0;
     let frame = 0;
     let disconnect = () => {};
     const started = performance.now();
@@ -158,6 +166,7 @@ export function LabPage() {
     const stopFront = platform.onFrontChange((now) => {
       log.add(now ? 'came to the front' : 'went to the background');
       inUse = now;
+      if (now) cameBack = performance.now();
       if (now) engine.wake();
       else engine.rest();
       if (now && engineRef.current) size.nudge();
@@ -183,7 +192,10 @@ export function LabPage() {
         if (!platform.isInFront()) engine.rest(); // left while it was starting
         disconnect = connectInput(canvas, engine, () => brush.current, (now) => {
           painting = now;
-          if (now) strokes += 1;
+          if (now) {
+            strokes += 1;
+            strokeTime = performance.now();
+          }
           if (!now) meter.current.pause();
         });
       })
@@ -241,6 +253,7 @@ export function LabPage() {
   const newSheet = (kind: PaperKind) => {
     log.add(`changing the paper from ${paper} to ${kind}`);
     engineRef.current?.clear(kind);
+    sheetTime.current = performance.now();
     setPaper(kind);
   };
 
@@ -294,7 +307,7 @@ export function LabPage() {
       paper,
       meter.current.summary(),
       speed,
-      log.all(),
+      [...(engineRef.current?.workReport().map((line) => `now: ${line}`) ?? []), ...log.all()],
     );
     const copied = await platform.copyText(report);
     setMessage(copied ? 'Copied. Paste it into the chat.' : `Copying was blocked. ${report}`);

@@ -1,3 +1,4 @@
+import { Recorder } from './recorder';
 import { BrushStroke, type Segment } from './brush';
 import { GraphicsProblem, makeProgram, makeTarget, makeTexture, type Rect } from './gl';
 import { paints } from './paints';
@@ -179,6 +180,16 @@ export function createEngine({
   let owed = 0; // seconds of paint time not simulated yet
   let running = false;
   let resting = false; // the app is in the background
+
+  const recorder = new Recorder<WebGLSync>(
+    (done) => gl.getSyncParameter(done, gl.SYNC_STATUS) === gl.SIGNALED,
+    (done) => gl.deleteSync(done),
+  );
+  /** Hands this part over now. Short pieces, because a phone stops work that takes too long. */
+  function handOver(what: string) {
+    recorder.note(what);
+    if (auto) gl.flush();
+  }
 
   // --- Drawing helpers ---
 
@@ -474,25 +485,36 @@ export function createEngine({
     }
   }
 
+  const cellsIn = (rects: Rect[]) =>
+    `${Math.round(rects.reduce((sum, r) => sum + r.width * r.height, 0) / 1000)}k`;
+
   function takeStep() {
     if (steps % checkEvery === 0) {
       readSummary();
       askSummary();
     }
+    if (waiting.length > 0) recorder.note(`${lifting ? 'lift' : 'brush'} ${waiting.length}`);
     layBrush();
     const rects = wetRects();
     if (rects.length > 0) {
       runWater(rects);
       current = 1 - current;
+      handOver(`water ${cellsIn(rects)}`);
     }
     dryAtOnce = false;
     if (strokeArea) {
-      if (lifting) fadeFinished(strokeArea);
+      if (lifting) {
+        fadeFinished(strokeArea);
+        handOver('fade');
+      }
       copy(g.now.target, g.before.target, strokeArea, strokeArea.x, strokeArea.y);
       strokeArea = null;
     }
     const next = toFinish.shift();
-    if (next !== undefined) finishBlock(next);
+    if (next !== undefined) {
+      finishBlock(next);
+      handOver('finish');
+    }
     steps += 1;
   }
 
@@ -545,6 +567,11 @@ export function createEngine({
   function onFrame(time: number) {
     frame = 0;
     if (!running || resting || gl.isContextLost()) return;
+    // Never pile up work. A phone that falls behind gets slower water instead.
+    if (recorder.behind(time) >= 2) {
+      schedule();
+      return;
+    }
     // After a pause, such as the app being closed, paint time goes on from where it was.
     const passed = lastFrame ? Math.min((time - lastFrame) / 1000, 0.1) : 0;
     lastFrame = time;
@@ -555,8 +582,13 @@ export function createEngine({
     if (waiting.length > 0) count = Math.max(1, count); // the mark never waits
     for (let i = 0; i < count; i += 1) takeStep();
     owed = Math.min(Math.max(0, owed - count / stepsPerSecond), 1 / stepsPerSecond);
-    if (redrawAll) draw(null);
-    else if (count > 0) draw(wetRects());
+    if (redrawAll || count > 0) {
+      const rects = redrawAll ? null : wetRects();
+      draw(rects);
+      recorder.note(rects ? `view ${cellsIn(rects)}` : 'view all');
+      recorder.close(gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!, time);
+      gl.flush();
+    }
     redrawAll = false;
     if (busy()) schedule();
     else lastFrame = 0;
@@ -810,6 +842,8 @@ export function createEngine({
       refresh();
     },
 
+    workReport: () => recorder.report(performance.now()),
+
     advance(count) {
       if (!running) return;
       for (let i = 0; i < count; i += 1) takeStep();
@@ -841,7 +875,9 @@ export function createEngine({
       cancelAnimationFrame(frame);
       frame = 0;
       // Wait for work already handed over, so none of it runs in the background.
-      if (!gl.isContextLost()) gl.finish();
+      if (gl.isContextLost()) return;
+      gl.finish();
+      recorder.settled();
     },
 
     wake() {

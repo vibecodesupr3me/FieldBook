@@ -201,7 +201,9 @@ describe('the engine in a browser', () => {
         { x: 0, y: 0, tilt: 1, azimuth: 0, speed: 0, time: 0 },
       );
       engine.endStroke();
-      for (let i = 0; i < 30; i += 1) {
+      // The engine waits while the graphics chip is behind, so go on until enough has happened.
+      const done = () => [...frames.values()].reduce((sum, steps) => sum + steps.size, 0) >= 20;
+      for (let i = 0; i < 1200 && !(i >= 30 && done()); i += 1) {
         await new Promise((resolve) => requestAnimationFrame(resolve));
         if (i % 10 === 0) {
           const start = performance.now();
