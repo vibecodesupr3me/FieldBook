@@ -118,6 +118,7 @@ Record every stroke with its samples, brush and timing, plus a small picture at 
 - The tests run the engine in Chrome with software graphics (`tests/engine.browser.test.ts`).
 - The wet map's bands follow what paint does there: color runs above a quarter of a normal coat of water, edges go soft down to half damp, and below that new strokes stay crisp.
 - Lift takes most of the floating paint, some of the settled paint (less of a staining one), and thins dry paint without changing its hue.
+- The paint shows the paper through its own height (`grainWeights`), apart from the real bumps that the dry brush uses. On Rough the real bumps are so steep that a dry wash fell into two flat tones, which the owner saw as noise.
 - Spatter gets its drops from the stroke's number, so a recorded stroke lands the same way again.
 - Never do more than two steps in a frame. The first round 2 demos ran 16, and the Duo cut off the page's graphics (error 37442, context lost). After that the phone can refuse new graphics to the app. Demos now dry at the normal pace.
 - `/lab` draws no more pixels than the Duo has proven (2.8 million, 60 frames a second in round 1), so the full open screen gets about 2.1 per unit instead of 3. Raise it only after a clean run on the Duo.

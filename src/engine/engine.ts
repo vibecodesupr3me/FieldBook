@@ -31,7 +31,10 @@ const paperWeights: Record<PaperKind, [number, number, number, number]> = {
   cold: [0.7, 1, 0.8, 1.5],
   rough: [1.5, 1.1, 0.7, 2],
 };
-const grainStrengths: Record<PaperKind, number> = { smooth: 0.15, cold: 0.45, rough: 0.9 };
+// How the paint shows the paper. Rough has its own, softer bumps for this: its real
+// ones are so steep that the paint would fall into two flat tones, like noise.
+const grainWeights: typeof paperWeights = { ...paperWeights, rough: [1.1, 1, 0.8, 1] };
+const grainStrengths: Record<PaperKind, number> = { smooth: 0.15, cold: 0.45, rough: 0.7 };
 const paperColor = [252, 251, 248].map(toLinear);
 const deskColor = [241 / 255, 243 / 255, 244 / 255] as const;
 
@@ -571,6 +574,7 @@ export function createEngine({
     gl.uniform1f(program.at('period'), paperPeriod);
     gl.uniform1f(program.at('pixels'), paperPixels);
     gl.uniform4fv(program.at('weights'), paperWeights[page.paper]);
+    gl.uniform4fv(program.at('grainWeights'), grainWeights[page.paper]);
     drawRects([{ x: 0, y: 0, width: 1, height: 1 }]);
     gl.bindTexture(gl.TEXTURE_2D, paperTexture);
     gl.generateMipmap(gl.TEXTURE_2D);

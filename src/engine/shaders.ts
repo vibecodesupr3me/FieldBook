@@ -39,15 +39,16 @@ uniform vec4 grains[3];
 uniform float grainStrength;
 // More paint shows in the dips. Only multiplies, so a wash can be made
 // permanent piece by piece without a seam.
-vec4 settled(vec4 amount, int i, float height) {
-  return amount * max(vec4(0.1), 1.0 + grains[i] * grainStrength * (0.5 - height) * 2.0);
+vec4 settled(vec4 amount, int i, float grainHeight) {
+  return amount * max(vec4(0.1), 1.0 + grains[i] * grainStrength * (0.5 - grainHeight) * 2.0);
 }`;
 
-/** Fills a repeating paper texture: height, then its slope. */
+/** Fills a repeating paper texture: height, its slope, and a softer height for the grain of the paint. */
 export const paperFragment = `${head}
 uniform float period;   // units before the texture repeats
 uniform float pixels;
 uniform vec4 weights;   // broad, middle and fine bumps, then contrast
+uniform vec4 grainWeights;   // the same for the grain of the paint
 out vec4 result;
 vec2 lattice(ivec2 p, int n) {
   p = (p % n + n) % n;
@@ -68,7 +69,7 @@ float bumps(vec2 uv, int n) {
   float d = dot(lattice(i + ivec2(1, 1), n), f - vec2(1, 1));
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
-float height(vec2 uv) {
+float height(vec2 uv, vec4 weights) {
   float h = weights.x * bumps(uv, int(period / 5.0))
           + weights.y * bumps(uv + 0.37, int(period / 2.4))
           + weights.z * bumps(uv + 0.71, int(period / 1.2));
@@ -77,9 +78,10 @@ float height(vec2 uv) {
 void main() {
   vec2 uv = gl_FragCoord.xy / pixels;
   float e = 1.0 / pixels;
-  float h = height(uv);
-  result = vec4(h, height(uv + vec2(e, 0)) - height(uv - vec2(e, 0)),
-                   height(uv + vec2(0, e)) - height(uv - vec2(0, e)), 1.0);
+  float h = height(uv, weights);
+  result = vec4(h, height(uv + vec2(e, 0), weights) - height(uv - vec2(e, 0), weights),
+                   height(uv + vec2(0, e), weights) - height(uv - vec2(0, e), weights),
+                   height(uv, grainWeights));
 }`;
 
 /** An empty, dry page that knows how high the paper is. */
@@ -310,7 +312,7 @@ void main() {
     float part = share[x].x * share[y].y;
     a += part * texelFetch(D0, o, 0); b += part * texelFetch(D1, o, 0); c += part * texelFetch(D2, o, 0);
   }
-  result = vec4(layerOver(settled(a, 0, bump.x), settled(b, 1, bump.x), settled(c, 2, bump.x), under), 1.0);
+  result = vec4(layerOver(settled(a, 0, bump.w), settled(b, 1, bump.w), settled(c, 2, bump.w), under), 1.0);
 }`;
 
 /** Then takes that paint off the wet layer. */
@@ -374,9 +376,9 @@ void main() {
   vec2 cells = page / cell;
   vec4 w = smoothed(W, cells);
   vec3 color = texture(finished, page / pageSize).rgb;
-  vec4 a = smoothed(P0, cells) + settled(smoothed(D0, cells), 0, bump.x);
-  vec4 b = smoothed(P1, cells) + settled(smoothed(D1, cells), 1, bump.x);
-  vec4 c = smoothed(P2, cells) + settled(smoothed(D2, cells), 2, bump.x);
+  vec4 a = smoothed(P0, cells) + settled(smoothed(D0, cells), 0, bump.w);
+  vec4 b = smoothed(P1, cells) + settled(smoothed(D1, cells), 1, bump.w);
+  vec4 c = smoothed(P2, cells) + settled(smoothed(D2, cells), 2, bump.w);
   color = layerOver(a, b, c, color);
   // Light from the top left. Standing water hides the texture and shines a little.
   float film = smoothstep(0.05, 0.7, w.x);
