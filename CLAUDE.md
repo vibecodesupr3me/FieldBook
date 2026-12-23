@@ -58,7 +58,7 @@ Decisions:
 
 Not decided. Ask the owner; the suggestions are only proposals.
 
-- Phase 1: Safari refuses the lab its graphics (error 37442) after a demo, and once after switching apps. Two minutes of painting was fine at 60 frames a second. **Likely, not confirmed:** graphics work ran in the background, and Safari's graphics process then stays broken until quit (WebKit pull request 73204, open). The engine now rests in the background. `/lab` keeps a log (More, Copy results): read it, and check its version line, before changing anything else.
+- Phase 1: Safari takes the lab's graphics away on the Duo (error 37442): during a demo, on coming back to the app, and once while painting at reduced sharpness, 45 seconds after coming back. Version 6 ignores the resize iOS does while leaving. Version 7 removes `flat` shader values, a known cause of this in Safari (WebKit bugs 286297, 289601). **Not solved until confirmed on the Duo.** Next suspect: total graphics memory, about 180 MB. Round 3 must save the painting before the app goes to the background and bring it back by itself. `/lab` keeps a log (More, Copy results): check its version line first.
 - Phase 1: is the grid fine enough? Seen very close, edges show small steps. Look at this only once the crash is understood.
 - Phase 2: the closed page (678 tall) is slightly taller than the open screen (669). Suggested: add paper at the sides, keep the full height, pan to reach the last 9.
 - Phase 2: the clock and battery strip takes the right 84 units, where the designs put buttons (such as undo on 06 and 07, and the icons on 01). Closed screens have 382 units of width, not 466. Suggested: move the buttons left and let the paper run under the strip.

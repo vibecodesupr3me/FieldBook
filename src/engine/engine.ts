@@ -154,7 +154,7 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
   let rectShape: WebGLVertexArrayObject;
   let brushShape: WebGLVertexArrayObject;
 
-  const tuning: Tuning = { edge: 0.5, grain: 1, tiltWidth: 1, drySpeed: 1100 };
+  const tuning: Tuning = { edge: 0.5, grain: 1, relief: 1, tiltWidth: 1, drySpeed: 1100 };
   let dryingSpeed = 1;
   let view = { x: 0, y: 0, zoom: 1 };
   let pixelRatio = 1;
@@ -525,6 +525,7 @@ export function createEngine({ auto = true, onProblem }: EngineOptions = {}): Wa
     gl.uniform1f(program.at('scale'), scale);
     gl.uniform1f(program.at('period'), paperPeriod);
     gl.uniform3fv(program.at('desk'), deskColor);
+    gl.uniform1f(program.at('relief'), 0.135 * tuning.relief);
     gl.uniform1i(program.at('wetMap'), wetMap ? 1 : 0);
     gl.uniform1f(program.at('cell'), cell);
     const whole = { x: 0, y: 0, width, height };
