@@ -5,6 +5,7 @@ import {
   paints,
   type BrushState,
   type CopyReceiver,
+  type History,
   type PaperKind,
   type Tool,
   type WatercolorEngine,
@@ -34,7 +35,16 @@ const asking = 'Waiting for the phone to lend its graphics. This can take ten se
 const patience = [100, 100, 1500, 1500, 3000];
 const log = new LabLog(platform.storage);
 /** For the speed test: the reading has to go on, but nothing may replace the painting. */
-const nowhere: CopyReceiver = { did() {}, begin() {}, keep: async () => {}, end: async () => {} };
+const nowhere = (): CopyReceiver => {
+  const kept = new Set<string>();
+  return {
+    did() {},
+    begin() {},
+    has: (index, version) => kept.has(`${index}/${version}`),
+    keep: async ({ index, version }) => void kept.add(`${index}/${version}`),
+    end: async () => {},
+  };
+};
 /** `last` is the stored painting, `new` takes its place, and `test` leaves it alone. */
 type SheetKind = 'last' | 'new' | 'test';
 /** After losing the graphics this often in a minute, the person decides what happens. */
@@ -72,9 +82,11 @@ export function LabPage() {
   const triesLeft = useRef([...patience]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
+  const [history, setHistory] = useState<Pick<History, 'back' | 'forward'>>({ back: 0, forward: 0 });
   const [speed, setSpeed] = useState<SpeedResult | null>(null);
   const meter = useRef(new FrameMeter());
   const copyMeter = useRef(new FrameMeter()); // between strokes, while a copy is made
+  const undone = useRef({ undo: 0, redo: 0, again: 0, slowest: 0 }); // for the report
   const keeperRef = useRef<Keeper | null>(null);
   const closing = useRef<Promise<unknown>>(Promise.resolve()); // the sheet before, until it is stored
 
@@ -98,6 +110,31 @@ export function LabPage() {
       tiltWidth: settings.tiltWidth / 100,
       drySpeed: settings.drySpeed,
     });
+  };
+
+  const lookBack = () => {
+    const { back = 0, forward = 0 } = engineRef.current?.history() ?? {};
+    setHistory((was) => (was.back === back && was.forward === forward ? was : { back, forward }));
+  };
+
+  const travel = (way: 'undo' | 'redo') => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const start = performance.now();
+    engine[way]();
+    undone.current[way] += 1;
+    const again = engine.history().working;
+    const follow = () => {
+      if (engineRef.current !== engine) return;
+      if (engine.history().working) return void requestAnimationFrame(follow);
+      lookBack();
+      const took = Math.round(performance.now() - start);
+      undone.current.slowest = Math.max(undone.current.slowest, took);
+      if (!again) return;
+      undone.current.again += 1;
+      log.add(`${way} had to be painted again, ${took} ms`);
+    };
+    follow();
   };
 
   /**
@@ -147,7 +184,7 @@ export function LabPage() {
     let cameBack = 0;
     let strokeTime = 0;
     const engine = createEngine({
-      copyTo: keeper ?? nowhere,
+      copyTo: keeper ?? nowhere(),
       onProblem: (message) => {
         gone = true;
         const now = performance.now();
@@ -167,6 +204,7 @@ export function LabPage() {
     });
     newest.current = engine;
     setStatus(''); // not known until the sheet is ready
+    lookBack();
     let retry: ReturnType<typeof setTimeout> | undefined;
     let left = false;
     let painting = false;
@@ -203,6 +241,8 @@ export function LabPage() {
     });
     const stopFront = platform.onFrontChange((now) => {
       log.add(now ? 'came to the front' : 'went to the background');
+      meter.current.pause();
+      copyMeter.current.pause();
       inUse = now;
       if (now) cameBack = performance.now();
       if (now) engine.wake();
@@ -259,6 +299,7 @@ export function LabPage() {
         applySettings(engine);
         engine.showWetMap(wetMap);
         observer.observe(canvas);
+        lookBack();
         sheetReady.current?.(engine);
         sheetReady.current = null;
         disconnect = connectInput(canvas, engine, () => brush.current, (now) => {
@@ -268,6 +309,7 @@ export function LabPage() {
             strokeTime = performance.now();
           }
           if (!now) meter.current.pause();
+          lookBack();
         });
       })
       .catch((error: unknown) => {
@@ -295,8 +337,9 @@ export function LabPage() {
     frame = requestAnimationFrame(watch);
     const timer = setInterval(() => {
       if (!engineRef.current) return;
+      lookBack();
       const { anyWet, secondsUntilDry } = engine.wetness();
-      const wet = anyWet ? `Wet, about ${Math.max(1, Math.ceil(secondsUntilDry))} s` : 'Dry';
+      const wet = engine.history().working ? 'Painting it again' : anyWet ? `Wet, about ${Math.max(1, Math.ceil(secondsUntilDry))} s` : 'Dry';
       setStatus(`${wet}. ${keeper?.status() ?? 'Test'}.`);
     }, 500);
     const diary = setInterval(() => {
@@ -378,6 +421,15 @@ export function LabPage() {
     setBusy(false);
   };
 
+  const undoReport = () => {
+    const { undo, redo, again, slowest } = undone.current;
+    const now = engineRef.current?.history();
+    return [
+      `${undo} times, redo ${redo} times, painted again ${again} times, slowest ${slowest} ms`,
+      ...(now ? [`now ${now.back} back, ${now.forward} forward, ${now.ready} at hand, ${now.megabytes} MB`] : []),
+    ].join('; ');
+  };
+
   const copy = async () => {
     const report = buildLabReport(
       platform.describe(),
@@ -388,11 +440,23 @@ export function LabPage() {
       speed,
       copyMeter.current.summary(),
       keeperRef.current?.report() ?? [],
+      undoReport(),
       [...(engineRef.current?.workReport().map((line) => `now: ${line}`) ?? []), ...log.all()],
     );
     const copied = await platform.copyText(report);
     setMessage(copied ? `Copied, ${labVersion}. Paste it into the chat.` : `Copying was blocked. ${report}`);
   };
+
+  const undoButtons = (
+    <>
+      <button className="pill" disabled={history.back === 0} onClick={() => travel('undo')}>
+        Undo
+      </button>
+      <button className="pill" disabled={history.forward === 0} onClick={() => travel('redo')}>
+        Redo
+      </button>
+    </>
+  );
 
   return (
     <main className="lab">
@@ -429,9 +493,12 @@ export function LabPage() {
         </div>
       )}
       {hidden ? (
-        <button className="pill lab-show" onClick={() => setHidden(false)}>
-          Tools
-        </button>
+        <div className="lab-actions lab-show" inert={busy}>
+          <button className="pill" onClick={() => setHidden(false)}>
+            Tools
+          </button>
+          {undoButtons}
+        </div>
       ) : (
         <section className="lab-panel" inert={busy}>
           {more && (
@@ -489,7 +556,13 @@ export function LabPage() {
                 <button className="pill" onClick={test}>
                   Speed test
                 </button>
-                <button className="pill" onClick={() => engineRef.current?.loseGraphics()}>
+                <button
+                  className="pill"
+                  onClick={() => {
+                    log.add('crash test');
+                    engineRef.current?.loseGraphics();
+                  }}
+                >
                   Crash test
                 </button>
                 <button className="pill" onClick={copy}>
@@ -502,6 +575,7 @@ export function LabPage() {
             </div>
           )}
           <p role="status">{message}</p>
+          <div className="lab-actions two">{undoButtons}</div>
           <div className="lab-actions four">
             {tools.map(([kind, name]) => (
               <button

@@ -32,7 +32,10 @@ export interface TilesState {
   steps: number;
   finishNow: boolean;
   lists: Record<'left' | 'guess' | 'base' | 'laid' | 'guessBase' | 'age', Float64Array> &
-    Record<'after' | 'deep', Uint16Array>;
+    Record<'after' | 'deep', Uint16Array> & {
+      /** Missing in paintings from version 22. */
+      due?: Uint8Array;
+    };
 }
 
 const waterIn = (seconds: number) =>
@@ -50,6 +53,8 @@ export class WetTiles {
   private readonly deep: Uint16Array;
   /** Seconds since paint came here that is not in the finished picture. -1 for none. */
   private readonly age: Float64Array;
+  /** 1 where dry paint is on its way to the finished picture. */
+  private readonly due: Uint8Array;
   private soak = 1;
   private steps = 0;
   private finishNow = false;
@@ -67,12 +72,13 @@ export class WetTiles {
     this.after = new Uint16Array(count);
     this.deep = new Uint16Array(count);
     this.age = new Float64Array(count).fill(-1);
+    this.due = new Uint8Array(count);
   }
 
   /** Everything needed to go on from here later. */
   state(): TilesState {
-    const { soak, steps, finishNow, left, guess, base, laid, guessBase, age, after, deep } = this;
-    const lists = { left, guess, base, laid, guessBase, age, after, deep };
+    const { soak, steps, finishNow, left, guess, base, laid, guessBase, age, after, deep, due } = this;
+    const lists = { left, guess, base, laid, guessBase, age, after, deep, due };
     return { soak, steps, finishNow, lists: structuredClone(lists) };
   }
 
@@ -84,6 +90,8 @@ export class WetTiles {
     }
     this.after.set(lists.after);
     this.deep.set(lists.deep);
+    if (lists.due) this.due.set(lists.due);
+    else this.due.fill(1);
   }
 
   /** `soak` is how much of the brush's water a wet page still takes. */
@@ -175,7 +183,20 @@ export class WetTiles {
       this.around(i, (n) => tiles.add(n)); // a little may have run over
       if (dry) this.age[i] = -1;
     }
+    for (const i of tiles) this.due[i] = 1;
     return [...tiles];
+  }
+
+  /** Whether there can be paint here that is not in the finished picture. */
+  loose(index: number): boolean {
+    let is = this.due[index] === 1 || this.age[index]! >= 0;
+    this.around(index, (n) => (is ||= this.age[n]! >= 0));
+    return is;
+  }
+
+  /** What was dry here is in the finished picture now. */
+  joined(index: number) {
+    this.due[index] = 0;
   }
 
   private reach(index: number) {

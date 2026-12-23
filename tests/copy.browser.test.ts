@@ -86,42 +86,51 @@ describe('copying a painting', () => {
       let blank: Float32Array;
       let truth: Float32Array[][] = [];
       let wet: Float32Array[] = [];
+      let dryTruth: Float32Array = new Float32Array();
+      let listed: Pick<Piece, 'layer' | 'index' | 'version'>[] = [];
       const steps: number[] = [];
       const gaps: number[] = []; // steps before each copy that has wet paint
-      let wrong = 0;
-      let forgotten = 0;
+      const wrong: string[] = [];
       let copies = 0;
-      const finished = new Float32Array(width * height * detail * detail * 4);
+      let undone = false;
+      let given = 0; // dry pieces that were handed over
+      const kept = new Map<string, Piece['parts'][number]>();
+      const bare = new Float32Array(width * height * detail * detail * 4);
+      let finished = bare;
       const receiver: CopyReceiver = {
-        did() {},
-        begin({ step, pieces }) {
-          if (pieces.some(({ layer }) => layer === 'wet')) gaps.push(step - (steps.at(-1) ?? -300));
-          steps.push(step);
-          // What this copy leaves out must still be as it was kept before.
-          const live = window.whole(canvas, picture, width * detail, height * detail);
-          const coming = new Set(pieces.filter(({ layer }) => layer === 'dry').map(({ index }) => index));
-          const old = live.findIndex((value, i) => {
-            const pixel = Math.floor(i / 4);
-            const x = Math.floor((pixel % (width * detail)) / (64 * detail));
-            const y = Math.floor(pixel / (width * detail) / (64 * detail));
-            return value !== finished[i] && !coming.has(y * wide + x);
-          });
-          if (old >= 0) forgotten += 1;
+        did({ kind }) {
+          if (kind === 'jump') undone = true;
+        },
+        begin({ state, pieces }) {
+          const wetOnes = pieces.some(({ layer }) => layer === 'wet');
+          if (wetOnes && !undone) gaps.push(state.steps - (steps.at(-1) ?? -300));
+          undone = false;
+          steps.push(state.steps);
+          listed = [...pieces];
+          dryTruth = window.whole(canvas, picture, width * detail, height * detail);
           truth = [0, 7].map((first) => Array.from({ length: 7 }, (_, i) => read(first + i)));
           // Where no piece comes, the layer is blank: dry paper that knows its height.
           wet = Array.from({ length: 7 }, (_, i) => (i === 0 ? blank.slice() : new Float32Array(blank.length)));
         },
-        async keep({ layer, index, step, parts }) {
-          if (layer === 'dry') return paste(finished, index, detail, parts[0]!);
-          if (step !== steps.at(-1)) wrong += 1;
-          parts.forEach((part, i) => paste(wet[i]!, index, 1, part));
+        has: (index, version) => kept.has(`${index}/${version}`),
+        async keep({ layer, index, version, parts }) {
+          if (layer === 'wet') return parts.forEach((part, i) => paste(wet[i]!, index, 1, part));
+          given += 1;
+          if (kept.has(`${index}/${version}`)) wrong.push(`${index}/${version} came twice`);
+          kept.set(`${index}/${version}`, parts[0]!);
         },
         async end() {
           copies += 1;
+          // Also what was kept by copies before: together it is the finished picture of that moment.
+          finished = bare.slice();
+          for (const { layer, index, version } of listed) {
+            if (layer === 'dry') paste(finished, index, detail, kept.get(`${index}/${version}`)!);
+          }
+          if (dryTruth.some((value, i) => value !== finished[i])) wrong.push(`dry at ${steps.at(-1)}`);
           const same = truth.some((set) =>
             set.every((texture, i) => texture.every((value, n) => value === wet[i]![n])),
           );
-          if (!same) wrong += 1;
+          if (!same) wrong.push(`wet at ${steps.at(-1)}`);
         },
       };
       const engine = window.engineModule.createEngine({ auto: false, copyTo: receiver });
@@ -129,7 +138,7 @@ describe('copying a painting', () => {
       engine.resize(width, height, 1);
       blank = read(0);
       const paper = window.whole(canvas, picture, width * detail, height * detail).slice(0, 4);
-      for (let i = 0; i < finished.length; i += 1) finished[i] = paper[i % 4]!;
+      for (let i = 0; i < bare.length; i += 1) bare[i] = paper[i % 4]!;
 
       const stroke = (paintId: string, y: number) => {
         const at = (x: number) => ({ x, y, tilt: 0.8, azimuth: 0, speed: 200, time: 0 });
@@ -161,21 +170,39 @@ describe('copying a painting', () => {
       engine.endStroke();
       await run(60, 6);
       await run(80, 0); // all dry: the last copy is made without any more steps
+      // Back while a copy is on its way: another one starts at once, with little to hand over.
+      engine.setDryingSpeed(1);
+      stroke('indigo', 0);
+      stroke('coral', 30);
+      const earlier = steps.length;
+      for (let i = 0; i < 400 && steps.length === earlier; i += 1) await run(1, 1);
+      const before = { copies, given, begun: steps.length };
+      const wasBusy = copies < steps.length;
+      engine.undo();
+      await run(20, 0);
+      const undo = { copies: copies - before.copies, given: given - before.given, begun: steps.length - before.begun, wasBusy };
+      engine.redo();
+      await run(60, 0);
+      engine.dryNow();
+      await run(40, 6);
+      await run(80, 0);
       const now = window.whole(canvas, picture, width * detail, height * detail);
       const last = steps.at(-1);
-      const before = copies;
+      const all = copies;
       await run(30, 0);
       return {
         wetCopies,
         wrong,
-        forgotten,
+        undo,
         dryPictureSame: now.every((value, i) => value === finished[i]),
         painted: now.some((value, i) => value !== paper[i % 4]),
         gaps,
-        stopped: copies === before && steps.at(-1) === last,
+        stopped: copies === all && steps.at(-1) === last,
       };
     }, noHalf);
-    expect(result).toMatchObject({ wrong: 0, forgotten: 0, dryPictureSame: true, painted: true, stopped: true });
+    expect(result).toMatchObject({
+      wrong: [], dryPictureSame: true, painted: true, stopped: true, undo: { copies: 1, given: 0, begun: 1, wasBusy: true },
+    });
     expect(result.wetCopies).toBeGreaterThanOrEqual(3);
     // While anything is wet, never two copies within five seconds of paint time.
     expect(Math.min(...result.gaps)).toBeGreaterThanOrEqual(300);
@@ -206,7 +233,7 @@ describe('copying a painting', () => {
       });
       let copies = 0;
       const engine = window.engineModule.createEngine({
-        copyTo: { did() {}, begin() {}, keep: async () => {}, end: async () => void (copies += 1) },
+        copyTo: { did() {}, begin() {}, has: () => false, keep: async () => {}, end: async () => void (copies += 1) },
       });
       const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
       await engine.start(document.createElement('canvas'), { width: 160, height: 128, paper: 'cold' });
@@ -254,7 +281,7 @@ describe('copying a painting', () => {
       const pictures: string[] = [];
       let pieces = 0;
       const receiver: CopyReceiver = {
-        did() {}, begin() {}, keep: async () => void (pieces += 1), end: async () => {},
+        did() {}, begin() {}, has: () => false, keep: async () => void (pieces += 1), end: async () => {},
       };
       for (const copyTo of [undefined, receiver]) {
         const canvas = document.createElement('canvas');
@@ -302,7 +329,7 @@ describe('copying a painting', () => {
       let pieces = 0;
       const engine = window.engineModule.createEngine({
         auto: false,
-        copyTo: { did() {}, begin() {}, keep: async () => void (pieces += 1), end: async () => {} },
+        copyTo: { did() {}, begin() {}, has: () => false, keep: async () => void (pieces += 1), end: async () => {} },
       });
       const canvas = document.createElement('canvas');
       await engine.start(canvas, { width: 160, height: 128, paper: 'cold' });

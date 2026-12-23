@@ -6,6 +6,8 @@ import { paints } from './paints';
 import { absorbAndScatter, toLinear } from './pigment';
 import * as shaders from './shaders';
 import { areaOf, piecesIn, scaled } from './pieces';
+import { Snapshots, type Snapshot } from './snapshots';
+import { Timeline } from './timeline';
 import { secondsDamp, secondsPerWater, WetTiles } from './wetTiles';
 import type {
   BrushState,
@@ -13,9 +15,11 @@ import type {
   Deed,
   EngineOptions,
   EngineState,
+  History,
   PaperKind,
   PenSample,
   Piece,
+  Replay,
   SavedPainting,
   Tuning,
   WatercolorEngine,
@@ -36,6 +40,11 @@ const rimEdge = 50; // how much faster the rim dries when the edge is at its str
 const mostSteps = 2;
 /** Stored pieces put back in a frame. */
 const piecesAtOnce = 4;
+/**
+ * Room for undo, in pieces of the finished picture: 189 MB. A moment of a page that is wet all
+ * over takes up to 129 of them, and the finished picture under it up to 165 more.
+ */
+const mostPlaces = 640;
 /** Milliseconds to leave the graphics chip alone when the app is back in front. */
 const calmAfterReturn = 500;
 
@@ -138,6 +147,7 @@ export function createEngine({
   auto = true,
   onProblem,
   copyTo,
+  undoRoom = mostPlaces,
 }: EngineOptions = {}): WatercolorEngine {
   let gl!: WebGL2RenderingContext;
   let g!: Graphics;
@@ -159,12 +169,16 @@ export function createEngine({
   let view = { x: 0, y: 0, zoom: 1 };
   let pixelRatio = 1;
 
-  let steps = 0;
+  let steps = 0; // only ever goes up, also after undo
+  let ran = 0; // steps of work, also those painted again
   let tiles = new WetTiles(0, 0);
   let toFinish: number[] = []; // blocks with dry paint waiting
   let stroke: BrushStroke | null = null;
   let mixture = new Float32Array(slots);
   let copier: Copier | null = null;
+  let snapshots!: Snapshots;
+  const timeline = new Timeline<Snapshot>((snapshot) => snapshots.release(snapshot));
+  let moments = 0; // the highest number given to one
   const paintUsed = [false, false, false]; // which of the three paint textures hold wet paint
   let soak = 1;
   let lifting = false;
@@ -183,10 +197,9 @@ export function createEngine({
   let returning = false; // drawing the page once before any other work
   let returnTimer: ReturnType<typeof setTimeout> | undefined;
   let held: (() => void)[] = []; // what was asked for while resting or putting a painting back
-  let loading: Generator<void, number> | null = null; // the work of putting a painting back
+  let loading: Generator<void, number> | null = null; // the work of painting something again
+  let working = false; // that is for undo, so the page still shows what it did
   let whenLoaded: { resolve(steps: number): void; reject(error: unknown): void } | null = null;
-  /** While putting back: pieces of the finished picture that are from a later step. */
-  const ahead = new Map<number, number>();
 
   const recorder = new Recorder<WebGLSync>(
     (done) => gl.getSyncParameter(done, gl.SYNC_STATUS) === gl.SIGNALED,
@@ -379,26 +392,36 @@ export function createEngine({
     );
   };
 
-  /**
-   * The parts of the finished picture that do not have this step's work yet. A painting
-   * that is put back may have pieces from later on, where it must not be done twice.
-   */
-  function withoutAhead(pixels: Rect): Rect[] {
-    if (ahead.size === 0) return [pixels];
-    const size = cell * finishedDetail;
-    return piecesIn(scaled(pixels, 1 / size), columns)
-      .filter((index) => steps >= (ahead.get(index) ?? 0))
-      .map((index) => {
-        const piece = scaled(areaOf(index, columns, rows), size);
-        const x = Math.max(piece.x, pixels.x);
-        const y = Math.max(piece.y, pixels.y);
-        return {
-          x,
-          y,
-          width: Math.min(piece.x + piece.width, pixels.x + pixels.width) - x,
-          height: Math.min(piece.y + piece.height, pixels.y + pixels.height) - y,
-        };
-      });
+  /** What both rectangles cover. They must touch. */
+  const shared = (a: Rect, b: Rect): Rect => {
+    const x = Math.max(a.x, b.x);
+    const y = Math.max(a.y, b.y);
+    return {
+      x,
+      y,
+      width: Math.min(a.x + a.width, b.x + b.width) - x,
+      height: Math.min(a.y + a.height, b.y + b.height) - y,
+    };
+  };
+
+  /** Pieces that the paint in this block can reach, and marks that paint as joined. */
+  function piecesToFinish(area: Rect): number[] {
+    const found = new Set<number>();
+    const loose: number[] = [];
+    for (let y = area.y / tile; y * tile < area.y + area.height; y += 1) {
+      for (let x = area.x / tile; x * tile < area.x + area.width; x += 1) {
+        const index = y * across + x;
+        if (!tiles.loose(index)) continue;
+        loose.push(index);
+        // A little more on each side, because smoothing reaches that far.
+        const near = overlap(
+          { x: x * tile - 3, y: y * tile - 3, width: tile + 6, height: tile + 6 }, columns, rows,
+        )!;
+        for (const piece of piecesIn(near, columns)) found.add(piece);
+      }
+    }
+    for (const index of loose) tiles.joined(index);
+    return [...found];
   }
 
   /** Moves the dry paint of one block into the finished picture. */
@@ -410,6 +433,9 @@ export function createEngine({
       rows,
     );
     if (!area) return;
+    const pieces = piecesToFinish(area);
+    if (pieces.length === 0) return;
+    snapshots.change(pieces, () => makeRoom(true));
     const width = Math.round(columns * cell * finishedDetail);
     const height = Math.round(rows * cell * finishedDetail);
     const size = cell * finishedDetail;
@@ -433,21 +459,24 @@ export function createEngine({
     finish.use();
     textures(finish, { ...wet, paper: paperTexture!, below: g.scratch.texture });
     paintUniforms(finish);
-    copier?.changed(pixels);
     gl.uniform2f(finish.at('size'), width, height);
     gl.uniform2f(finish.at('corner'), pixels.x, pixels.y);
     gl.uniform4f(finish.at('block'), area.x, area.y, area.x + area.width, area.y + area.height);
     gl.uniform1f(finish.at('detail'), finishedDetail);
     gl.uniform1f(finish.at('cell'), cell);
     gl.uniform1f(finish.at('period'), paperPeriod);
-    drawRects(withoutAhead(pixels));
+    drawRects(pieces.map((piece) => shared(scaled(areaOf(piece, columns, rows), size), pixels)));
 
+    const cleared = pieces.flatMap((piece) => {
+      const rect = shared(areaOf(piece, columns, rows), area);
+      return rect.width > 0 && rect.height > 0 ? [rect] : [];
+    });
     liftOff.use();
     textures(liftOff, { W: wet.W });
     gl.uniform2f(liftOff.at('size'), columns, rows);
     for (const set of g.sets) {
       into(set.settled, columns, rows);
-      drawRects([area]);
+      drawRects(cleared);
     }
   }
 
@@ -471,7 +500,7 @@ export function createEngine({
           height,
         );
         if (!pixels) continue;
-        copier?.changed(pixels);
+        snapshots.change(piecesIn(scaled(pixels, 1 / size), columns), () => makeRoom(true));
         copy(g.finished.target, g.scratch.target, pixels, 0, 0);
         into(g.finished.target, width, height);
         fade.use();
@@ -481,7 +510,7 @@ export function createEngine({
         gl.uniform3fv(fade.at('paperColor'), paperColor);
         gl.uniform1f(fade.at('detail'), finishedDetail);
         gl.uniform1f(fade.at('cell'), cell);
-        drawRects(withoutAhead(pixels));
+        drawRects([pixels]);
       }
     }
   }
@@ -516,6 +545,8 @@ export function createEngine({
       handOver('finish');
     }
     steps += 1;
+    ran += 1;
+    if (!working) timeline.stepped();
   }
 
   const busy = () =>
@@ -528,27 +559,79 @@ export function createEngine({
   function copyOn(): boolean {
     if (!copier) return false;
     if (stroke !== null || waiting.length > 0) return true;
-    return copier.work({
-      step: steps,
-      still: !busy(),
-      textures: g.sets[current]!.textures,
-      used: [true, ...paintUsed, ...paintUsed],
-      wet: wetRects,
-      state: () => ({
-        format: 1,
-        steps,
-        strokes: seed,
-        dryingSpeed,
-        tuning: { ...tuning },
-        mixture: mixture.slice(),
-        soak,
-        lifting,
-        clearWater,
-        paintUsed: [...paintUsed],
-        toFinish: [...toFinish],
-        tiles: tiles.state(),
-      }),
-    });
+    return copier.work(steps, !busy(), () => putAway(true));
+  }
+
+  // --- Going back ---
+
+  const stateNow = (): EngineState => ({
+    format: 2,
+    steps,
+    strokes: seed,
+    moments,
+    dryingSpeed,
+    tuning: { ...tuning },
+    mixture: mixture.slice(),
+    soak,
+    lifting,
+    clearWater,
+    paintUsed: [...paintUsed],
+    toFinish: [...toFinish],
+    tiles: tiles.state(),
+  });
+
+  /** Gives up what is easiest to miss. With `all`, also the oldest steps of undo and a copy. */
+  const makeRoom = (all: boolean) => timeline.giveUp(all) || (all && (copier?.cancel() ?? false));
+
+  /** Puts the page away as it is now. */
+  const putAway = (all: boolean) =>
+    snapshots.take(
+      stateNow(), current, [true, ...paintUsed, ...paintUsed], wetRects(), () => makeRoom(all),
+    );
+
+  function travel(by: -1 | 1) {
+    if (waiting.length > 0) takeStep();
+    if (stroke) act({ kind: 'end' });
+    const moment = moments + 1;
+    // Only what is easy to paint again gives way, or there could be nothing to go back to.
+    const target =
+      by < 0 ? timeline.back(moment, steps, () => putAway(false)) : timeline.forward();
+    if (!target) return;
+    moments = moment;
+    copyTo?.did({ kind: 'jump', to: target.id, moment, step: steps });
+    copier?.startOver();
+    const step = steps;
+    const settings = { dryingSpeed, tuning: { ...tuning } };
+    const { snapshot, way } = timeline.wayTo(target);
+    snapshots.restore(snapshot, wetRects(), () => makeRoom(true));
+    takeOver(snapshot.state);
+    handOver('undo');
+    const arrive = () => {
+      steps = step;
+      dryingSpeed = settings.dryingSpeed;
+      Object.assign(tuning, settings.tuning);
+      moments = moment;
+      timeline.arrive(target, step);
+      timeline.record({ kind: 'drying', multiplier: dryingSpeed, step });
+      timeline.record({ kind: 'tuning', tuning: settings.tuning, step });
+      working = false;
+      refresh();
+    };
+    if (way.length === 0) return arrive();
+    working = true;
+    loading = (function* () {
+      const start = ran;
+      for (const passed of way) {
+        yield* paintAgain(passed.since, passed.step);
+        stroke = null; // if nothing had ended it
+        passed.snapshot ??= putAway(false); // the next undo is likely to need it
+        yield;
+      }
+      arrive();
+      return ran - start;
+    })();
+    if (auto) schedule();
+    else while (loading) goOnLoading();
   }
 
   // --- Putting a painting back ---
@@ -572,8 +655,8 @@ export function createEngine({
   }
 
   function takeOver(state: EngineState) {
-    if (state.format !== 1) throw new Error('This painting needs a newer version of Field Book.');
-    ({ steps, strokes: seed, dryingSpeed, soak, lifting, clearWater } = state);
+    if (state.format > 2) throw new Error('This painting needs a newer version of Field Book.');
+    ({ steps, strokes: seed, moments = 0, dryingSpeed, soak, lifting, clearWater } = state);
     Object.assign(tuning, state.tuning);
     mixture = state.mixture.slice();
     state.paintUsed.forEach((used, i) => (paintUsed[i] = used));
@@ -588,28 +671,33 @@ export function createEngine({
       handOver('put back');
       yield;
     }
-    const first = steps;
-    let until = actions.at(-1)?.step ?? steps;
-    for (const { layer, index, step } of pieces) {
-      if (layer !== 'dry' || step <= steps) continue;
-      ahead.set(index, step);
-      until = Math.max(until, step);
+    for (const { layer, index, version } of pieces) {
+      if (layer === 'dry') snapshots.known(index, version);
     }
+    return yield* paintAgain(actions, actions.at(-1)?.step ?? steps);
+  }
+
+  /** Does all this once more, until this step. Stops after each frame's worth. */
+  function* paintAgain(list: readonly Replay[], until: number): Generator<void, number> {
+    const start = ran;
+    let rested = ran;
     let next = 0;
-    let rested = steps;
-    while (next < actions.length || steps < until) {
-      const action = actions[next];
-      if (action && action.step <= steps) {
-        perform(action);
+    while (next < list.length || steps < until) {
+      const one = list[next];
+      if (one && one.step <= steps) {
+        if (one.kind === 'skip') {
+          if (!working) timeline.record(one);
+          steps = one.to;
+          stroke = null;
+        } else perform(one);
         next += 1;
       } else takeStep();
-      if (steps - rested >= mostSteps) {
-        rested = steps;
+      if (ran - rested >= mostSteps) {
+        rested = ran;
         yield;
       }
     }
-    ahead.clear();
-    return steps - first;
+    return ran - start;
   }
 
   function goOnLoading() {
@@ -643,7 +731,7 @@ export function createEngine({
     const scale = view.zoom * pixelRatio;
     const program = g.programs.view;
     into(null, width, height);
-    if (loading) {
+    if (loading && !working) {
       const [red, green, blue] = paperOnScreen;
       gl.clearColor(red!, green!, blue!, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
@@ -780,13 +868,23 @@ export function createEngine({
     drawRects([{ x: 0, y: 0, width: 1, height: 1 }]);
   }
 
-  function wipe() {
-    const wide = { x: 0, y: 0, width: columns, height: rows };
+  function clearRects(rects: Rect[]) {
+    gl.enable(gl.SCISSOR_TEST);
+    for (const { x, y, width, height } of rects) {
+      gl.scissor(x, y, width, height);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
+    gl.disable(gl.SCISSOR_TEST);
+  }
+
+  /** Nothing wet here, in cells. */
+  function bareWet(rects: Rect[]) {
+    if (rects.length === 0) return;
     for (const set of g.sets) {
+      gl.clearColor(0, 0, 0, 0);
       for (const pass of set.passes) {
         into(pass, columns, rows);
-        gl.clearColor(0, 0, 0, 0);
-        gl.clear(gl.COLOR_BUFFER_BIT);
+        clearRects(rects);
       }
       into(set.water, columns, rows);
       const { blank } = g.programs;
@@ -795,11 +893,21 @@ export function createEngine({
       gl.uniform2f(blank.at('size'), columns, rows);
       gl.uniform1f(blank.at('period'), paperPeriod);
       gl.uniform1f(blank.at('cell'), cell);
-      drawRects([wide]);
+      drawRects(rects);
     }
+  }
+
+  /** No paint in the finished picture here, in its pixels. */
+  function bareFinished(rects: Rect[]) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, g.finished.target);
     gl.clearColor(paperColor[0]!, paperColor[1]!, paperColor[2]!, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT);
+    clearRects(rects);
+  }
+
+  function wipe() {
+    const wide = { x: 0, y: 0, width: columns, height: rows };
+    bareWet([wide]);
+    bareFinished([scaled(wide, cell * finishedDetail)]);
     clearStroke();
     stroke = null;
     waiting = [];
@@ -833,12 +941,22 @@ export function createEngine({
   }
 
   function letGo() {
-    const works = held;
-    held = [];
-    for (const work of works) work();
+    // One of them can be an undo that takes a while. Then the others wait for that.
+    while (!loading && held.length > 0) held.shift()!();
   }
 
   function perform(deed: Deed) {
+    if (deed.kind === 'begin') {
+      // Anything still waiting belongs to the stroke before.
+      if (waiting.length > 0) takeStep();
+      if (!working) {
+        moments = Math.max(moments, deed.moment ?? moments + 1);
+        timeline.cut();
+        timeline.mark(deed.moment ?? moments, steps, putAway(true));
+      }
+    }
+    if (!working) timeline.record({ ...deed, step: steps });
+    copier?.touch();
     switch (deed.kind) {
       case 'begin':
         return begin(deed.brush, deed.first);
@@ -855,6 +973,8 @@ export function createEngine({
         return;
       case 'tuning':
         Object.assign(tuning, deed.tuning);
+        return;
+      case 'jump': // never comes here: `pathOf` takes these out
     }
   }
 
@@ -875,14 +995,12 @@ export function createEngine({
     resting = false;
     returning = true;
     lastFrame = 0;
-    if (!loading) letGo();
+    letGo();
     redrawAll = true;
     schedule();
   }
 
   function begin(brush: BrushState, first: PenSample) {
-    // Anything still waiting belongs to the stroke before.
-    if (waiting.length > 0) takeStep();
     stroke = null;
     if (!busy()) paintUsed.fill(false);
     clearStroke();
@@ -966,10 +1084,13 @@ export function createEngine({
       paperTexture = null;
       makePaper();
       wipe();
+      const detail = cell * finishedDetail;
+      snapshots = new Snapshots(
+        gl, columns, rows, detail, g.sets.map((set) => set.textures), g.finished,
+        { wet: bareWet, finished: bareFinished }, handOver, undoRoom,
+      );
       if (copyTo) {
-        copier = new Copier(
-          gl, columns, rows, cell * finishedDetail, g.finished.target, copyTo, handOver,
-        );
+        copier = new Copier(gl, columns, rows, detail, g.finished.target, snapshots, copyTo, handOver);
       }
       running = true;
       refresh();
@@ -1006,7 +1127,11 @@ export function createEngine({
     },
 
     beginStroke(brush, first) {
-      if (running) whenAwake(() => act({ kind: 'begin', brush, first }));
+      if (!running) return;
+      whenAwake(() => {
+        if (waiting.length > 0) takeStep(); // of the stroke before
+        act({ kind: 'begin', brush, first, moment: moments + 1 });
+      });
     },
     addSamples(samples) {
       whenAwake(() => stroke && act({ kind: 'add', samples }));
@@ -1035,6 +1160,18 @@ export function createEngine({
         refresh();
       });
     },
+
+    undo() {
+      if (running) whenAwake(() => travel(-1));
+    },
+    redo() {
+      if (running) whenAwake(() => travel(1));
+    },
+    history(): History {
+      const megabytes = running ? snapshots.size().made : 0;
+      return { ...timeline.count(), working, megabytes };
+    },
+
     showWetMap(on) {
       wetMap = on;
       refresh();
@@ -1115,6 +1252,7 @@ export function createEngine({
         gl.finish();
         recorder.settled();
         copier?.stop();
+        snapshots.stop();
         const { sets, before, now, finished, scratch, ways } = g;
         for (const texture of [
           ...sets.flatMap((set) => set.textures),

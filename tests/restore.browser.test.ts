@@ -46,7 +46,7 @@ function makeTools(sheet: { width: number; height: number; paper: 'cold' }) {
     const canvas = document.createElement('canvas');
     const keeper = stored ? new Keeper(files) : null;
     let step = 0;
-    let dryPieces = 0;
+    let pieces = 0;
     const engine = window.engineModule.createEngine({
       auto: false,
       copyTo: keeper
@@ -55,15 +55,16 @@ function makeTools(sheet: { width: number; height: number; paper: 'cold' }) {
               step = action.step;
               keeper.did(action);
             },
-            begin: (copy) => keeper.begin(copy),
+            begin: (copy) => {
+              pieces = 0;
+              keeper.begin(copy);
+            },
+            has: (index, version) => keeper.has(index, version),
             keep: async (piece) => {
               await keeper.keep(piece);
-              if (piece.layer === 'dry') dryPieces += 1;
+              pieces += 1;
             },
-            end: () => {
-              dryPieces = 0;
-              return keeper.end();
-            },
+            end: () => keeper.end(),
           }
         : undefined,
     });
@@ -73,11 +74,12 @@ function makeTools(sheet: { width: number; height: number; paper: 'cold' }) {
     engine.resize(sheet.width, sheet.height, 1);
     let again = 0;
     if (opened) {
-      const from = opened.latest.step;
+      const { state, actions } = opened.painting;
       again = await engine.load(opened.painting);
-      step = from + again;
+      const last = actions.at(-1);
+      step = last ? (last.kind === 'skip' ? last.to : last.step) : (state?.steps ?? 0);
     }
-    return { engine, canvas, keeper, opened, step, again, midCopy: () => keeper!.busy && dryPieces > 1 };
+    return { engine, canvas, keeper, opened, step, again, midCopy: () => keeper!.busy && pieces > 1 };
   }
 
   /** Waits until the graphics chip is done, so that pieces keep coming. */
@@ -92,7 +94,9 @@ function makeTools(sheet: { width: number; height: number; paper: 'cold' }) {
     else if (deed.kind === 'end') engine.endStroke();
     else if (deed.kind === 'dry') engine.dryNow();
     else if (deed.kind === 'drying') engine.setDryingSpeed(deed.multiplier);
-    else engine.setTuning(deed.tuning);
+    else if (deed.kind === 'tuning') engine.setTuning(deed.tuning);
+    else if (deed.to < 0) engine.undo();
+    else engine.redo();
   };
 
   const at = (x: number, y: number) => ({ x, y, tilt: 0.8, azimuth: 0, speed: 200, time: 0 });
@@ -127,36 +131,70 @@ async function openPage(): Promise<Page> {
 }
 
 describe('bringing a painting back', () => {
-  it('ends with exactly the same picture after six crashes as without any', async () => {
+  it.each([
+    ['six crashes', false],
+    ['seven crashes around undo and redo', true],
+  ])('ends with exactly the same picture after %s as without any', async (_, undoing) => {
     const page = await openPage();
-    const result = await page.evaluate(async () => {
+    const result = await page.evaluate(async (undoing) => {
       const { open, breathe, perform, line } = window.tools;
-      const script: Action[] = [
-        { step: 0, kind: 'drying', multiplier: 5 },
-        ...line(0, 'brush', 'teal', 50, [-70, -40], [70, -40]),
-        ...line(110, 'brush', 'rose', 44, [-60, 0], [60, -30]),
-        { step: 200, kind: 'tuning', tuning: { edge: 0.9, grain: 1 } },
-        ...line(330, 'water', '', 40, [-20, -20], [20, -10]),
-        ...line(420, 'spatter', 'indigo', 50, [-50, 40], [60, 45]),
-        { step: 560, kind: 'dry' },
-        ...line(600, 'lift', '', 40, [-80, -40], [60, 0]),
-        { step: 640, kind: 'drying', multiplier: 3 },
-        ...line(660, 'brush', 'yellow', 60, [-60, 50], [70, -50]),
-        ...line(900, 'brush', 'violet', 24, [-80, 10], [80, 30]),
-      ];
-      const end = 1080; // the last strokes are still wet
-      // Before the first copy, between copies, and three times halfway through one.
-      const crashes = [
-        { step: 12, midCopy: false }, { step: 180, midCopy: false }, { step: 250, midCopy: true },
-        { step: 580, midCopy: true }, { step: 700, midCopy: true }, { step: 960, midCopy: false },
-      ];
+      const undo = (step: number): Action => ({ step, kind: 'jump', to: -1, moment: 0 });
+      const redo = (step: number): Action => ({ step, kind: 'jump', to: 1, moment: 0 });
+      const settings: Action[] = [{ step: 0, kind: 'drying', multiplier: 5 }];
+      const teal = line(0, 'brush', 'teal', 50, [-70, -40], [70, -40]);
+      const rose = line(110, 'brush', 'rose', 44, [-60, 0], [60, -30]);
+      const tuning: Action = { step: 200, kind: 'tuning', tuning: { edge: 0.9, grain: 1 } };
+      const script: Action[] = undoing
+        ? [
+            ...settings, ...teal, ...rose,
+            undo(170), // just after a copy that has the rose stroke
+            tuning,
+            redo(210),
+            undo(330), // and one that stays undone
+            ...line(360, 'spatter', 'indigo', 50, [-50, 40], [60, 45]),
+            { step: 420, kind: 'dry' },
+            ...line(440, 'lift', '', 40, [-80, -40], [60, 0]),
+            ...line(480, 'brush', 'yellow', 60, [-60, 50], [70, -50]),
+            undo(560),
+            undo(561),
+            undo(562),
+            redo(600),
+            redo(601),
+            ...line(630, 'brush', 'violet', 24, [-80, 10], [80, 30]),
+            undo(700),
+            undo(701),
+            ...line(720, 'brush', 'coral', 40, [-60, 40], [60, 20]),
+          ]
+        : [
+            ...settings, ...teal, ...rose, tuning,
+            ...line(330, 'water', '', 40, [-20, -20], [20, -10]),
+            ...line(420, 'spatter', 'indigo', 50, [-50, 40], [60, 45]),
+            { step: 560, kind: 'dry' },
+            ...line(600, 'lift', '', 40, [-80, -40], [60, 0]),
+            { step: 640, kind: 'drying', multiplier: 3 },
+            ...line(660, 'brush', 'yellow', 60, [-60, 50], [70, -50]),
+            ...line(900, 'brush', 'violet', 24, [-80, 10], [80, 30]),
+          ];
+      const end = undoing ? 780 : 1080; // the last strokes are still wet
+      // Before the first copy, between copies, and halfway through one. With undo, right after
+      // it, but never before a redo: what was undone cannot be redone after a crash.
+      const crashes = undoing
+        ? [
+            { step: 12, midCopy: false }, { step: 160, midCopy: false }, { step: 212, midCopy: false },
+            { step: 332, midCopy: false }, { step: 470, midCopy: false }, { step: 602, midCopy: false },
+            { step: 702, midCopy: false },
+          ]
+        : [
+            { step: 12, midCopy: false }, { step: 180, midCopy: false }, { step: 250, midCopy: true },
+            { step: 580, midCopy: true }, { step: 700, midCopy: true }, { step: 960, midCopy: false },
+          ];
 
       const run = async (stored: Map<string, unknown> | null) => {
         const log: string[] = [];
         let sheet = await open(stored);
         let { step } = sheet;
         let next = 0;
-        let ahead = 0;
+        let older = 0;
         let mostAgain = 0;
         let painting = false;
         const plan = stored ? [...crashes] : [];
@@ -167,7 +205,9 @@ describe('bringing a painting back', () => {
             if (deed.kind === 'dry') step += 1;
             painting = deed.kind === 'begin' || (painting && deed.kind !== 'end');
           }
-          const count = Math.min(6, end - step, (script[next]?.step ?? end) - step);
+          // Small steps until the next crash, so that it can happen right after undo.
+          const soon = Math.max(1, (plan[0]?.step ?? end) - step);
+          const count = Math.min(6, soon, end - step, (script[next]?.step ?? end) - step);
           sheet.engine.advance(count);
           step += count;
           if (!stored) continue;
@@ -183,37 +223,38 @@ describe('bringing a painting back', () => {
           sheet = await open(stored);
           step = sheet.step;
           const { painting: saved, latest } = sheet.opened!;
-          ahead += saved.pieces.filter((piece) => piece.layer === 'dry' && piece.step > latest.step).length;
+          if (saved.state?.steps !== latest.copies.at(-1)!.state?.steps) older += 1;
           mostAgain = Math.max(mostAgain, sheet.again);
-          log.push(`crash at ${before}, back at ${step}, copy of ${latest.step}, ${saved.pieces.length} pieces`);
+          log.push(`crash at ${before}, back at ${step}, copy of ${saved.state?.steps}, ${saved.pieces.length} pieces, ${saved.actions.filter(({ kind }) => kind === 'skip').length} skips`);
           if (sheet.opened!.bad > 0) log.push('BAD');
         }
         const { anyWet, secondsUntilDry } = sheet.engine.wetness();
         const wet = sheet.canvas.toDataURL();
         sheet.engine.dryNow();
         sheet.engine.advance(200);
-        return { log, wet, dry: sheet.canvas.toDataURL(), anyWet, secondsUntilDry, ahead, left: plan.length, mostAgain };
+        return { log, wet, dry: sheet.canvas.toDataURL(), anyWet, secondsUntilDry, older, left: plan.length, mostAgain };
       };
       const calm = await run(null);
       const stormy = await run(new Map());
       return {
         log: stormy.log,
         left: stormy.left,
-        ahead: stormy.ahead,
+        older: stormy.older,
         mostAgain: stormy.mostAgain,
         wetSame: calm.wet === stormy.wet,
         drySame: calm.dry === stormy.dry,
         wasWet: calm.anyWet && calm.wet !== calm.dry,
         time: calm.secondsUntilDry === stormy.secondsUntilDry,
       };
-    });
+    }, undoing);
+    console.log(result.log.join('\n'));
     expect(result, result.log.join('\n')).toMatchObject({
       left: 0, wetSame: true, drySame: true, wasWet: true, time: true,
     });
     expect(result.log.join()).not.toContain('BAD');
-    // Some pieces of the finished picture were from after the copy: the hardest case.
-    expect(result.ahead).toBeGreaterThan(0);
     expect(result.mostAgain).toBeGreaterThan(0);
+    // The hardest case: the newest copy still had the stroke that was undone.
+    if (undoing) expect(result.older).toBeGreaterThan(0);
     await page.close();
   });
 
@@ -259,6 +300,7 @@ describe('bringing a painting back', () => {
         copyTo: {
           did: ({ kind }) => void deeds.push(kind),
           begin: () => void (copies += 1),
+          has: () => false,
           keep: async () => {},
           end: async () => {},
         },
@@ -306,7 +348,7 @@ describe('bringing a painting back', () => {
       };
       const deeds: Action[] = [];
       const engine = window.engineModule.createEngine({
-        copyTo: { did: (action) => void deeds.push(action), begin() {}, keep: async () => {}, end: async () => {} },
+        copyTo: { did: (action) => void deeds.push(action), begin() {}, has: () => false, keep: async () => {}, end: async () => {} },
       });
       const canvas = document.createElement('canvas');
       await engine.start(canvas, { width: 170, height: 120, paper: 'cold' });

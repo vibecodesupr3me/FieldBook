@@ -1,14 +1,18 @@
 // Keeps the painting in the phone's storage while it is made, and opens it again.
 //
 // Two things are stored: copies of the page, piece by piece, and every stroke or setting
-// since the last whole copy. A stroke is stored within half a second, so that is the most
-// a crash can take. The note that a copy is whole comes last, so it never speaks of
-// pieces that are missing.
-import type { Action, CopyReceiver, EngineState, PaperKind, Piece, SavedPainting } from '../engine';
+// since then. A stroke is stored within half a second, so that is the most a crash can
+// take. The note that lists the copies comes last, so it never speaks of pieces that are
+// missing, and no piece in it is ever written over.
+//
+// An older copy stays, from before the last stroke. Without it, a crash just after undo
+// would bring the stroke back.
+import {
+  pathOf, type Action, type CopyReceiver, type EngineState, type PaperKind, type Piece, type SavedPainting,
+} from '../engine';
 import type { Platform } from '../platform';
 
 type Files = Platform['files'];
-type Place = Pick<Piece, 'layer' | 'index'>;
 type Change = [name: string, value: unknown];
 
 export interface Sheet {
@@ -17,23 +21,36 @@ export interface Sheet {
   paper: PaperKind;
 }
 
-/** The latest whole copy. */
+/** Where a piece is stored. */
+type Place = Omit<Piece, 'parts'> & { name: string };
+
+/** A whole copy of the page. */
+interface Copy {
+  /** Counts the copies. What was done between copies 4 and 5 is stored under 4. */
+  number: number;
+  /** Null for the empty sheet. */
+  state: EngineState | null;
+  pieces: Place[];
+}
+
 interface Latest {
   id: string;
   sheet: Sheet;
-  /** Counts the copies. What was done between copies 4 and 5 is stored under 4. */
-  copy: number;
-  /** The wet layer is kept in two places in turn, so a crash halfway leaves the one before. */
-  turn: number;
-  step: number;
-  state: EngineState | null;
   time: number;
+  /** Oldest first. */
+  copies: Copy[];
+}
+
+/** The same note, as version 22 wrote it. */
+interface OldLatest extends Omit<Latest, 'copies'> {
+  copy: number;
+  turn: number;
+  state: EngineState | null;
   wet: number[];
   dry: number[];
 }
 
 interface Kept {
-  step: number;
   parts: Piece['parts'];
   sum: number;
 }
@@ -41,8 +58,7 @@ interface Kept {
 /** Things done after copy number `copy`, in their order. */
 interface Batch {
   copy: number;
-  /** Its place among all batches, also when it had to be stored a second time. */
-  place: number;
+  name: string;
   tried: boolean;
   actions: Action[];
 }
@@ -54,10 +70,10 @@ const oldRoot = 'copy/';
 /** Milliseconds before something done is stored. */
 const soon = 500;
 
-const pieceName = (id: string, turn: number, { layer, index }: Place) =>
-  `${root}${id}/${layer === 'wet' ? `wet-${turn}` : 'dry'}/${index}`;
+const folder = (id: string) => `${root}${id}/`;
+const actionsStart = (id: string) => `${folder(id)}actions/`;
 const digits = (value: number) => String(value).padStart(8, '0');
-const actionsStart = (id: string) => `${root}${id}/actions/`;
+const key = (index: number, version: number) => `${index}/${version}`;
 
 /** Changes when any number in the piece does. */
 function sumOf(parts: Piece['parts']): number {
@@ -69,47 +85,72 @@ function sumOf(parts: Piece['parts']): number {
   return sum >>> 0;
 }
 
+function upToDate(note: Latest | OldLatest): Latest {
+  if ('copies' in note) return note;
+  const { id, sheet, time, copy, turn, state, wet, dry } = note;
+  const pieces = [
+    ...wet.map((index): Place => ({ layer: 'wet', index, version: 0, name: `${folder(id)}wet-${turn}/${index}` })),
+    ...dry.map((index): Place => ({ layer: 'dry', index, version: 1, name: `${folder(id)}dry/${index}` })),
+  ];
+  return { id, sheet, time, copies: [{ number: copy, state, pieces }] };
+}
+
+const since = (log: readonly Batch[], { number }: Copy) =>
+  pathOf(log.filter(({ copy }) => copy >= number).flatMap(({ actions }) => actions));
+
 /** A painting from the phone's storage. */
 export interface Opened {
   painting: SavedPainting;
   latest: Latest;
-  /** Where actions are stored, oldest first. Those from before the copy are only left over. */
-  notes: { name: string; copy: number }[];
+  /** The pieces that were put back. */
+  places: Place[];
+  log: Batch[];
+  /** Everything that is stored of this painting. */
+  names: string[];
   /** Pieces that were missing or damaged, and are left out. */
   bad: number;
 }
 
 /** Null when nothing was ever painted. Fails when the phone cannot read its storage. */
 export async function openLast(files: Files): Promise<Opened | null> {
-  const latest = (await files.read(latestName)) as Latest | undefined;
-  if (!latest) return null;
-  const { id, turn, step, state, wet, dry } = latest;
-  const start = actionsStart(id);
-  const notes = (await files.names(start))
-    .sort()
-    .map((name) => ({ name, copy: Number(name.slice(start.length).split('/')[0]) }));
-  const since = notes.filter(({ copy }) => copy >= latest.copy);
-  const actions = (await Promise.all(since.map(({ name }) => files.read(name)))) as Action[][];
+  const note = (await files.read(latestName)) as Latest | OldLatest | undefined;
+  if (!note) return null;
+  const latest = upToDate(note);
+  const names = await files.names(folder(latest.id));
+  const start = actionsStart(latest.id);
+  const all = await Promise.all(
+    names
+      .filter((name) => name.startsWith(start))
+      .sort()
+      .map(async (name): Promise<Batch> => {
+        const copy = Number(name.slice(start.length).split('/')[0]);
+        const actions = copy < latest.copies[0]!.number ? [] : await files.read(name);
+        return { copy, name, tried: false, actions: actions as Action[] };
+      }),
+  );
+  const log = all.filter(({ copy }) => copy >= latest.copies[0]!.number);
 
-  const places: Place[] = [
-    ...wet.map((index): Place => ({ layer: 'wet', index })),
-    ...dry.map((index): Place => ({ layer: 'dry', index })),
-  ];
+  // The newest copy, unless a stroke in it was undone.
+  const ways = latest.copies.map((copy) => ({ copy, ...since(log, copy) }));
+  const { copy, path } = ways.findLast(({ whole }) => whole) ?? ways[0]!;
   const found = await Promise.all(
-    places.map(async (place): Promise<Piece | null> => {
-      const kept = (await files.read(pieceName(id, turn, place))) as Kept | undefined;
-      // The finished picture may be newer, from a copy that was cut short. The engine knows.
-      const fits = kept && (place.layer === 'dry' || kept.step === step);
-      if (!fits || sumOf(kept.parts) !== kept.sum) return null;
-      return { ...place, step: kept.step, parts: kept.parts };
+    copy.pieces.map(async (place) => {
+      const kept = (await files.read(place.name)) as Kept | undefined;
+      return kept && sumOf(kept.parts) === kept.sum ? { place, parts: kept.parts } : null;
     }),
   );
-  const pieces = found.filter((piece) => piece !== null);
+  const good = found.filter((piece) => piece !== null);
   return {
-    painting: { state, pieces, actions: actions.flat() },
+    painting: {
+      state: copy.state,
+      pieces: good.map(({ place: { layer, index, version }, parts }) => ({ layer, index, version, parts })),
+      actions: path,
+    },
     latest,
-    notes,
-    bad: places.length - pieces.length,
+    places: good.map(({ place }) => place),
+    log,
+    names,
+    bad: found.length - good.length,
   };
 }
 
@@ -122,16 +163,28 @@ export class Keeper implements CopyReceiver {
   /** The note of a new sheet, until it is stored. Goes along with whatever is stored next. */
   private fresh: Latest | null = null;
   private copy = 0;
-  private notes: Opened['notes'] = [];
-  private nextPlace = 0;
-  private dry = new Set<number>();
-  /** Done, but not stored yet. */
+  /** Counts the files, so that none ever has the name of another. */
+  private next = 0;
+  private names = new Set<string>();
+  /** Dry pieces that are stored, by place and version. */
+  private dry = new Map<string, Place>();
+  /** What was done since the oldest copy, and what of it is not stored yet. */
+  private log: Batch[] = [];
   private waiting: Batch[] = [];
   private readonly open = new Set<Promise<void>>();
   private storingActions = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
-  private coming: { latest: Latest; started: number; all: number; arrived: number; failed: boolean } | null = null;
+  private coming: {
+    copy: Copy;
+    listed: readonly Omit<Piece, 'parts'>[];
+    wet: Map<number, Place>;
+    all: number;
+    arrived: number;
+    failed: boolean;
+    took: number;
+    last: number;
+  } | null = null;
   private problem = '';
   private bytes = 0;
   private longest = 0;
@@ -144,22 +197,23 @@ export class Keeper implements CopyReceiver {
 
   /** An empty sheet takes the place of the painting that was kept until now. */
   startNew(sheet: Sheet) {
-    const id = this.now().toString(36);
-    this.latest = {
-      id, sheet, copy: 0, turn: 0, step: 0, state: null, time: this.now(), wet: [], dry: [],
-    };
+    const copies: Copy[] = [{ number: 0, state: null, pieces: [] }];
+    this.latest = { id: this.now().toString(36), sheet, time: this.now(), copies };
     this.fresh = this.latest;
     this.store([]).then(() => this.track(this.tidy()), () => {});
   }
 
   /** Goes on with a painting that was opened. */
-  resume({ latest, notes, painting }: Opened) {
+  resume({ latest, places, log, names }: Opened) {
     this.latest = latest;
+    this.log = [...log];
+    this.names = new Set(names);
     // Without the damaged ones, so they are reported once.
-    this.dry = new Set(painting.pieces.filter(({ layer }) => layer === 'dry').map(({ index }) => index));
-    this.notes = [...notes];
-    this.copy = Math.max(latest.copy, notes.at(-1)?.copy ?? 0);
-    this.nextPlace = 1 + Number(notes.at(-1)?.name.split('/').at(-1) ?? -1);
+    for (const place of places) {
+      if (place.layer === 'dry') this.dry.set(key(place.index, place.version), place);
+    }
+    this.copy = Math.max(latest.copies.at(-1)!.number, ...log.map(({ copy }) => copy));
+    this.next = 1 + Math.max(-1, ...names.map((name) => Number(name.split('/').at(-1))));
     void this.track(this.tidy());
   }
 
@@ -167,57 +221,73 @@ export class Keeper implements CopyReceiver {
     const last = this.waiting.at(-1);
     if (last && !last.tried && last.copy === this.copy) last.actions.push(action);
     else {
-      const place = this.nextPlace++;
-      this.waiting.push({ copy: this.copy, place, tried: false, actions: [action] });
+      const name = `${actionsStart(this.latest!.id)}${digits(this.copy)}/${this.number()}`;
+      const batch = { copy: this.copy, name, tried: false, actions: [action] };
+      this.waiting.push(batch);
+      this.log.push(batch);
     }
     this.storeSoon();
   }
 
-  begin({ step, pieces, state }: Parameters<CopyReceiver['begin']>[0]) {
-    const { id, sheet, turn } = this.latest!;
+  has(index: number, version: number): boolean {
+    return this.dry.has(key(index, version));
+  }
+
+  begin({ state, pieces }: Parameters<CopyReceiver['begin']>[0]) {
     this.busy = true;
     this.copy += 1; // what was done until now belongs to the copy before
     this.coming = {
-      latest: {
-        id, sheet, copy: this.copy, turn: 1 - turn, step, state, time: 0, dry: [],
-        wet: pieces.filter(({ layer }) => layer === 'wet').map(({ index }) => index),
-      },
-      started: this.now(),
-      all: pieces.length,
+      copy: { number: this.copy, state, pieces: [] },
+      listed: pieces,
+      wet: new Map(),
+      all: pieces.filter(({ layer, index, version }) => layer === 'wet' || !this.has(index, version)).length,
       arrived: 0,
       failed: false,
+      took: 0,
+      last: this.now(),
     };
   }
 
-  async keep(piece: Piece): Promise<void> {
+  async keep({ layer, index, version, parts }: Piece): Promise<void> {
     const coming = this.coming!;
-    const { step, parts } = piece;
     coming.arrived += 1;
+    this.timeCopy();
     for (const part of parts) this.bytes += part?.byteLength ?? 0;
-    const kept: Kept = { step, parts, sum: sumOf(parts) };
+    const place: Place = { layer, index, version, name: `${folder(this.latest!.id)}pieces/${this.number()}` };
+    const kept: Kept = { parts, sum: sumOf(parts) };
     try {
-      // A piece of the finished picture can only be used with everything done before it, so
-      // `store` puts that in the same write.
-      await this.store([[pieceName(coming.latest.id, coming.latest.turn, piece), kept]]);
+      await this.store([[place.name, kept]]);
     } catch (error) {
       coming.failed = true;
       throw error;
     }
-    if (piece.layer === 'dry') this.dry.add(piece.index);
+    if (layer === 'dry') this.dry.set(key(index, version), place);
+    else coming.wet.set(index, place);
   }
 
   async end(): Promise<void> {
-    const { latest, started, failed } = this.coming!;
+    const { copy, listed, wet, failed, took } = this.coming!;
+    this.timeCopy();
     this.busy = false;
-    if (failed) return; // the copy before stays, with everything done since
-    latest.dry = [...this.dry];
-    latest.time = this.now();
-    const old = this.notes.filter(({ copy }) => copy < latest.copy);
-    await this.store([[latestName, latest], ...old.map(({ name }): Change => [name, null])]);
+    if (failed) return; // the copies before stay, with everything done since
+    copy.pieces = listed.map(({ layer, index, version }) =>
+      layer === 'wet' ? wet.get(index)! : this.dry.get(key(index, version))!,
+    );
+    const older = this.latest!.copies.findLast((each) => {
+      const { path, whole } = since(this.log, each);
+      return whole && path.some(({ kind }) => kind === 'begin');
+    });
+    const copies = older ? [older, copy] : [copy];
+    const latest = { ...this.latest!, time: this.now(), copies };
+    const log = this.log.filter((batch) => batch.copy >= copies[0]!.number);
+    const needed = new Set([...copies.flatMap(({ pieces }) => pieces), ...log].map(({ name }) => name));
+    const old = [...this.names, ...this.log.map(({ name }) => name)].filter((name) => !needed.has(name));
+    await this.store([[latestName, latest], ...old.map((name): Change => [name, null])]);
     this.latest = latest;
-    this.notes = this.notes.filter((note) => !old.includes(note));
+    this.log = this.log.filter(({ name }) => !old.includes(name));
+    for (const [place, { name }] of this.dry) if (!needed.has(name)) this.dry.delete(place);
     this.copies += 1;
-    this.longest = Math.max(this.longest, this.now() - started);
+    this.longest = Math.max(this.longest, took);
   }
 
   /** Stores what was done just now, without waiting. For when the person leaves. */
@@ -253,6 +323,17 @@ export class Keeper implements CopyReceiver {
     ];
   }
 
+  private number() {
+    return digits(this.next++);
+  }
+
+  /** Leaves out pauses, such as when the app is in the background. */
+  private timeCopy() {
+    const coming = this.coming!;
+    coming.took += Math.min(1000, this.now() - coming.last);
+    coming.last = this.now();
+  }
+
   private storeSoon() {
     if (this.closed) return;
     this.timer ??= setTimeout(() => this.flush(), soon);
@@ -272,23 +353,17 @@ export class Keeper implements CopyReceiver {
   }
 
   private async write(changes: Change[]) {
-    const { id } = this.latest!;
     const batches = this.waiting;
     this.waiting = [];
-    const notes = batches.map(({ copy, place }) => ({
-      name: `${actionsStart(id)}${digits(copy)}/${digits(place)}`,
-      copy,
-    }));
+    const all = new Map<string, unknown>([
+      ...(this.fresh ? [[latestName, this.fresh] as Change] : []),
+      ...batches.map(({ name, actions }): Change => [name, actions]),
+      ...changes,
+    ]);
     const start = this.now();
     this.storingActions += batches.length;
     try {
-      await this.files.write(
-        new Map([
-          ...(this.fresh ? [[latestName, this.fresh] as Change] : []),
-          ...batches.map(({ actions }, i): Change => [notes[i]!.name, actions]),
-          ...changes,
-        ]),
-      );
+      await this.files.write(all);
     } catch (error) {
       this.problem = String(error);
       for (const batch of batches) batch.tried = true;
@@ -300,13 +375,16 @@ export class Keeper implements CopyReceiver {
     }
     this.problem = '';
     this.fresh = null;
-    this.notes.push(...notes);
+    for (const [name, value] of all) {
+      if (value === null) this.names.delete(name);
+      else if (name !== latestName) this.names.add(name);
+    }
     this.slowestWrite = Math.max(this.slowestWrite, this.now() - start);
   }
 
   /** Clears what is left of older sheets. */
   private async tidy() {
-    const mine = `${root}${this.latest!.id}/`;
+    const mine = folder(this.latest!.id);
     try {
       const names = [...(await this.files.names(root)), ...(await this.files.names(oldRoot))];
       const old = names.filter((name) => name !== latestName && !name.startsWith(mine));

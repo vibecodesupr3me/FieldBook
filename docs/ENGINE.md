@@ -75,7 +75,8 @@ interface WatercolorEngine {
   showWetMap(on: boolean): void;                     // three bands: shiny, damp, nearly dry
 
   undo(): void;                                      // back to just before the last stroke, wet paint included
-  redo(): void;
+  redo(): void;                                      // until something new is painted
+  history(): History;                                // how far both can go, and whether it is painting something again
 
   // Saving goes through `copyTo`, see below.
   load(saved: SavedPainting): Promise<number>;       // on a sheet that was just started; gives the steps painted again
@@ -137,22 +138,24 @@ Record every stroke with its samples, brush and timing, plus a small picture at 
 
 ## How a painting is saved and brought back
 
-A stored painting is a copy of the page plus everything done since. The copies passed on the Duo in version 21. Bringing the painting back is from version 22 and **not tested on the Duo yet**.
+A stored painting is a copy of the page plus everything done since. Copying passed on the Duo in version 21, and bringing the painting back in version 22, also after the graphics were taken away on purpose. Version 23 changed how copies are made and stored, because of undo. That is **not tested on the Duo yet**.
 
 Making the copy:
 
 - `copier.ts` reads one piece of 64 x 64 cells in a frame, only between strokes, and never waits for the chip. A piece is at most 295 KB. A completely wet page has 165 pieces.
-- The wet layer only makes sense as it was at one moment, because water runs from cell to cell. So a copy first freezes it in seven textures of its own (36 MB more graphics memory). Only the wet parts are read, and only the textures whose paints are in use.
-- The finished picture is read as it is by then, and each piece carries its step. Nothing in the engine reads it back, so when strokes are painted again from the frozen moment, joining dry paint into a piece is skipped for steps before the step of that piece (`withoutAhead`).
-- A new copy starts at the earliest 300 steps (5 seconds) after the one before, and once more when everything is dry. That is the most that would have to be painted again, plus the time one copy takes.
-- `keeper.ts` stores the wet layer in two places in turn, and writes the note that a copy is whole last. A crash halfway leaves the copy before.
+- The page only makes sense as it was at one moment, because water runs from cell to cell. So a copy is read from a snapshot, the same kind that undo uses (see below). Only the wet parts are read, and only the textures whose paints are in use.
+- Every look of a piece of the finished picture has a number, its version. A version that was stored before is not read again.
+- A new copy starts at the earliest 300 steps (5 seconds) after the one before, and once more when everything is dry. That is the most that would have to be painted again, plus the time one copy takes. While paint only dries, it waits 900 steps, to write less: a crash then only leaves the paint a little wetter.
+- `keeper.ts` never writes over a piece, and writes the note that lists the copies last. A crash halfway leaves the copy before.
+- An older copy stays, from before the last stroke. Without it, closing the app right after undo would bring the stroke back.
 - Every piece carries a sum of its numbers. Damaged ones are left out on opening, and the lab says how many.
 - What is read while the graphics vanish is all zeros, which would look like bare paper, so it is thrown away.
 
 Everything done since:
 
 - All that changes the painting is an `Action`: strokes, drying at once, and the drying and look settings. It carries the step before which it was done. The same actions at the same steps paint the same picture, so **anything new that changes the painting must go through `act` in `engine.ts`**, and anything new the engine remembers between steps must go into `EngineState`.
-- `keeper.ts` stores actions within half a second, and at once when the person leaves. That half second is the most a crash can take. A piece of the finished picture is stored together with all actions before it, all or nothing.
+- `keeper.ts` stores actions within half a second, and at once when the person leaves. That half second is the most a crash can take.
+- `pathOf` in `timeline.ts` turns the stored list into what has to be done again, without what was undone.
 
 Bringing it back (`load`):
 
@@ -160,6 +163,20 @@ Bringing it back (`load`):
 - A stroke that was cut off is ended where it stopped.
 - When the phone cannot read its storage, nothing is written over it. Only the owner can choose new paper then.
 - Lost graphics bring the painting back without asking, at most twice in a minute.
-- `tests/restore.browser.test.ts` stops a painting six times, also halfway through a copy, and wants exactly the same picture as without any stop.
+- `tests/restore.browser.test.ts` stops a painting again and again, also halfway through a copy and right after undo, and wants exactly the same picture as without any stop.
+- Undo starts anew then. It reaches back over the strokes that were painted again since the copy, and no further.
+- Paintings from version 22 still open (`upToDate` in `keeper.ts`).
 - **Not handled:** the app open in two Safari tabs at once. Both would write to the same painting.
 - In Chrome, `finish()` does not wait for the graphics chip. A test that has to wait reads one pixel.
+
+## Undo and redo
+
+New in version 23, **not tested on the Duo yet**.
+
+- Undo goes to the moment just before the last stroke, with the wet paint of that moment. From there the paint goes on drying. Redo goes forward to the moments that were left, until something new is painted. The settings stay as they are, and "Dry it" is not a step of its own.
+- Each stroke begins with a snapshot (`snapshots.ts`): all that is wet, plus the version of every piece of the finished picture. A piece of the finished picture is put away only when it is about to change and a snapshot still needs it. So **anything that draws into the finished picture must call `snapshots.change` first**.
+- Snapshots live on the graphics chip, in sheets of 19 MB that are made when needed, 189 MB at most. Nothing is read back for undo.
+- When that is full, the snapshot that is missed least is given up (`giveUp` in `timeline.ts`). Going back there means painting again from the one before it, two steps in a frame. The page keeps showing what it did, and new strokes wait. On a page that is wet all over with paints from all three textures, only about five moments are at hand. With half the page wet and two of those textures in use it is about twelve.
+- It reaches 20 to 30 strokes back. Only when the memory would be too small for even one more moment does it forget the oldest ones earlier.
+- The step number never goes back, because chance depends on it. After a jump the page is as it was, and the steps count on. A stored list shows that as a `skip`.
+- `tests/undo.browser.test.ts` compares every number of the page, with plenty of room and with little.

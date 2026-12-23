@@ -70,6 +70,11 @@ The paint should behave like watercolor: it flows, blooms, dries, and layers. Th
 - Same version, with copying on: painting 61 frames a second (only 68 frames measured) and whole page wet 60 frames a second, slowest frame 18 ms in both. While painting, the largest copy had 37 pieces, the longest took 0.7 seconds, and the slowest writing 22 ms.
 - After closing and reopening the app, the last copy was still whole (164 pieces).
 - One return after 46 seconds with a dry page kept the graphics, but the usable height went from 669 to 587 again. It was gone after a full restart. A return with wet paint was not tested in this version.
+- Version 22, phone open. Closed fully with wet paint and opened again after 3 seconds: the painting came back in 0.1 seconds, still wet, nothing damaged.
+- Same version, graphics lost during use, by the Crash test as far as the report shows: the painting came back by itself in 3.4 seconds (117 pieces, 347 steps painted again).
+- Three returns from another app with wet paint, after 30, 25 and 4 seconds: the graphics stayed each time. The usable height went from 669 to 587 again after the first.
+- Painting 61 frames a second, slowest frame 22 ms. The report's "while copying: 34 frames" was a measuring fault: it counted 25 seconds in another app. Without those it was 61.
+- Saving wrote 350 MB in about a minute of painting (11 copies), slowest writing 61 ms. More than needed, so version 23 writes less.
 
 ### What happens when the phone opens or closes
 
