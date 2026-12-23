@@ -35,14 +35,14 @@ New to coding. Explain decisions in plain language. Say exactly what to click or
 
 Update this section and the current phase at the end of every phase.
 
-**Current phase: 1 (the watercolor engine), in three rounds. Round 1 passed on the Duo (60 frames a second, "feels great", texture to refine). Round 2 waits for the owner's word on how wet paper shows in version 20, and on whether it survives returning from other apps. The look of paint is approved (version 18, "looks way better"). Round 3 starts only when the owner says "start round 3".**
+**Current phase: 1 (the watercolor engine), in three rounds. Round 1 passed on the Duo (60 frames a second, "feels great", texture to refine). Round 2 is built and tested on the Duo: the look of paint is approved (version 18, "looks way better") and version 20 held through five returns with wet paint. The owner has not commented on how wet paper shows in version 20. Round 3 starts only when the owner says "start round 3".**
 
 - Round 1, speed and feel: `/lab` with paper, six paints, Brush, Water, drying, sliders and a speed test.
 - Round 2, real watercolor: all twelve paints, three papers, Lift, Spatter, seven named demos, wet map, "Dry it", and finer grain, smoother edges and stronger pools of color to match `design/assets/`.
 - Round 3, never lose anything: undo, save and load, export, recording, growing the page, pan and zoom, recovery when graphics memory is lost.
 
 - Done: project setup, publishing, `/check`, and the first run on the Duo. Results are in `docs/BRIEF.md` under "Measured on the Duo".
-- Left to solve in Phase 2: after folding, the open page can lose 82 units at the top until the app is restarted.
+- Left to solve in Phase 2: after folding, and perhaps also after returning from another app, the open page can lose 82 units at the top until the app is restarted.
 
 Decisions:
 
@@ -60,7 +60,7 @@ Decisions:
 
 Not decided. Ask the owner; the suggestions are only proposals.
 
-- Phase 1, round 3: the first round 2 engines lost Safari's graphics on the Duo (error 37442). **Solved in version 15**: having the chip add up which tiles are wet was the cause, and `src/engine/wetTiles.ts` replaced it. See the last points of `docs/ENGINE.md` before adding any drawing or reading back. Still open: returning from another app with a wet wash sometimes loses the graphics (once in an earlier version, once in version 16, most returns are fine). Version 18 returns gently; **not proven** to help: so far two returns with wet paint, after 13 and 5 seconds, both fine. Round 3 must save the painting before the app goes to the background and bring it back by itself, and check that a save survives a crash and a close. Saving has to read the painting back: small reads passed 20 of 20, a whole page is not tested, so read in small pieces and test that on the Duo first.
+- Phase 1, round 3: the first round 2 engines lost Safari's graphics on the Duo (error 37442). **Solved in version 15**: having the chip add up which tiles are wet was the cause, and `src/engine/wetTiles.ts` replaced it. See the last points of `docs/ENGINE.md` before adding any drawing or reading back. Still open: returning from another app with a wet wash sometimes loses the graphics (once in an earlier version, once in version 16, most returns are fine). Version 18 returns gently; **not proven** to help: so far seven returns with wet paint, after 5 to 33 seconds, all fine. Round 3 must save the painting before the app goes to the background and bring it back by itself, and check that a save survives a crash and a close. Saving has to read the painting back: small reads passed 20 of 20, a whole page is not tested, so read in small pieces and test that on the Duo first.
 - Phase 1: is the grid fine enough? Seen very close, edges show small steps.
 - Round 3 or Phase 2: held upright and open (669 x 869), the page (951 x 678) leaves empty bands above and below while its sides are cut off. Suggested: grow the page to fill the height.
 - Phase 2: the closed page (678 tall) is slightly taller than the open screen (669). Suggested: add paper at the sides, keep the full height, pan to reach the last 9.

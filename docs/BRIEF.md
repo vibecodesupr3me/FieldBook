@@ -59,6 +59,8 @@ The paint should behave like watercolor: it flows, blooms, dries, and layers. Th
 - Owner on version 18: Cold with touching wet colors "looks way better", with "Paper shows in the paint" at 34%. Wet paper should be "slightly more noticeable": it was lost from sight after two or three strokes of water. Version 19 shows it until it is dry.
 - Version 19, page upright: painting 61 frames a second, slowest frame 18 ms. One return with wet paint, after 5 seconds, was fine.
 - Owner on version 19: "don't make the water affect the tone of the paint itself, I just need a visual representation of when the paper is wet". The muddy sample was the Wet map left on; without it the dry colors were clean. Version 20 also takes a slight blue shift off very pale wet paint.
+- Version 20, phone open: painting 61 frames a second, slowest frame 18 ms, also with about three quarters of the page wet (497,000 of 645,000 cells). Five returns with wet paint, after 32, 15, 27, 15 and 33 seconds, all kept the graphics. "Wet paper shows" stayed at 100%.
+- In the same test the usable height went from 669 to 587 on the first return from another app and stayed there. That is the second time a return, not only a fold, came with the empty band. Whether the phone was folded meanwhile is **not known**.
 
 ### What happens when the phone opens or closes
 
