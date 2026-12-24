@@ -189,13 +189,18 @@ float noise(vec2 p) {
 }
 void main() {
   vec2 along = b.xy - a.xy;
-  float t = clamp(dot(at - a.xy, along) / max(dot(along, along), 1e-4), 0.0, 1.0);
+  float far = length(along), way = dot(at - a.xy, along);
+  float t = clamp(way / max(far * far, 1e-4), 0.0, 1.0);
   float radius = mix(a.z, b.z, t);
   vec3 load = mix(loadA, loadB, t);           // water, paint, dryness
   // Hand-made edges: a broad wobble and a small one.
   vec2 spot = at - origin;
-  float wobble = noise(spot / 19.0) * min(radius * 0.3, 8.0) + noise(spot / 7.0) * min(radius * 0.25, 3.5)
-               + noise(spot / 2.7) * min(radius * 0.12, 1.6);
+  float broad = noise(spot / 19.0) * min(radius * 0.3, 8.0);
+  float small = noise(spot / 7.0) * min(radius * 0.25, 3.5) + noise(spot / 2.7) * min(radius * 0.12, 1.6);
+  // Calmer past the end of the line, or a round end now and then turns out with a square corner.
+  float past = far > 0.01 ? max(-way, way - far * far) / far : distance(at, a.xy);
+  float calm = clamp(1.4 * past / radius, 0.0, 1.0) * smoothstep(6.0, 12.0, radius);
+  float wobble = broad * (1.0 - 0.8 * calm) + small * (1.0 - 0.3 * calm);
   wobble += ragged * radius * (0.45 * noise(spot / 13.0) + 0.3 * noise(spot / 5.5));
   float inside = smoothstep(-0.6 - soft * radius * 0.5, 0.8 + soft * radius * 0.3, radius + wobble - distance(at, a.xy + along * t));
   float height = texelFetch(W, ivec2(at), 0).w;

@@ -198,14 +198,24 @@ Passed on the Duo in version 24.
 
 ## Smooth edges
 
-New in version 26, **not tested on the Duo yet**. The owner found the edges in a saved picture "a bit pixelated". One grid cell is about two pixels on the screen and three in a picture, so outlines went in small steps.
+Passed on the Duo in version 26, with the whole page wet at 60 frames a second. The owner found the edges in a saved picture "a bit pixelated". One grid cell is about two pixels on the screen and three in a picture, so outlines went in small steps.
 
 - `viewFragment` now draws the painting into a sketch as large as the canvas (about 11 MB). `smoothFragment` draws that on the screen. It looks at 16 places up to 2.4 cells around a pixel to find which way an edge runs, and blends the colors along the edge, never across it. So edges stay as sharp and as dark as they were.
 - It leaves alone what only varies: where the colors around differ a lot, but not from one side to the other, it is the speckle of a dry brush. Smoothed too, that turned into worms. Bare paper and the inside of a wash change by a few of 255 at the very most. A test measures all this, also on a light tint.
 - Pictures go through the same two steps, with a margin around each square, or the squares would show.
-- It works on what is shown, not on the paint. So older paintings get smooth edges too, and `engineVersion` stays 1.
+- It works on what is shown, not on the paint. So older paintings get smooth edges too, and `engineVersion` did not have to go up.
 - The smallest drops of Spatter, a few cells large, stay a little angular.
 - It is up to 23 look-ups for each pixel, in one more draw in a frame. **Ask for a speed test on the Duo after changing it.**
+
+## The ends of strokes
+
+New in version 27, **not tested on the Duo yet**. In a picture from the Duo, one stroke ended in a straight side with a square corner, as if it had been cut off. No paint was lost: the wobble that makes edges look made by hand did it.
+
+- That wobble is noise on a square grid, with lumps as large as 19 cells. At a round end, two of those can turn out as two straight sides. About 6 in 100 ends had some square corner, and 1 in 200 one as clear as in that picture.
+- Turning the grid only turns the corners with it (measured: 6 in 100 as before). So the lumps now grow calmer past the end of the line, up to 80% for the broad ones and 30% for the small ones. In 700 ends drawn with that formula, none had a square corner.
+- The sides of strokes stay as the owner approved them. They move by 0.03 of a cell on average.
+- Marks with a radius under 6 cells, such as thin lines and drops of Spatter, are as before.
+- `engineVersion` is 2 from here on. "Check recording" says so when an older version painted a part.
 
 ## Taking a picture
 

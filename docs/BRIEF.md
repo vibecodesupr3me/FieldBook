@@ -89,6 +89,9 @@ The paint should behave like watercolor: it flows, blooms, dries, and layers. Th
 - Painting 61 frames a second, slowest frame 31 ms. Moving the page 60, slowest 18 ms. While copying 59, slowest 69 ms. The speed test was not run.
 - One return from another app with wet paint after 7 seconds, and one with a dry page after 15 seconds: the graphics stayed both times. Closed fully with wet paint, the painting came back in 0.4 seconds, nothing damaged.
 - The owner saw no grey bands around the paper. The color of the strip behind the clock is still **not known**.
+- Version 26, page upright, smooth edges: whole page wet 60 frames a second, slowest frame 18 ms. Painting 62, slowest 28 ms. Moving the page 60, slowest 39 ms (30 moves, zoomed in to 171%). While copying 60, slowest 48 ms, longest copy 1.6 seconds. A picture of the whole sheet still takes 2.3 seconds.
+- Same version, started anew three times with wet paint, twice on the closed phone: the painting came back in 1.0 seconds each time (234 pieces), nothing damaged. No graphics were lost.
+- The owner about the feel of the paint in version 26: "Yeah it feels great". That ends Phase 1.
 
 ### What happens when the phone opens or closes
 
@@ -150,6 +153,7 @@ Each phase ends with something the owner can open on the phone. Stop and wait fo
 - Paint closed or open, add paints up to nine, undo and redo, save a page, find it in the month, open it again and keep painting.
 - On Home, leave out the camera preview and "Take the colors" until Phase 4. Do not show buttons that do nothing.
 - "Finish" saves the page with a name. The tape screen comes in Phase 5.
+- A picture to keep or send looks as if the page had been taped down and the tape taken off: the painting fills it, cut off in a clean straight line, with bare paper around it (owner's choice). The whole sheet stays as a second choice.
 - Save automatically. Offer a backup file to export and import, because a browser can clear its storage.
 
 *Done when:* the owner can use it for a week without losing a painting.
