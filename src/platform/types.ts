@@ -73,6 +73,8 @@ export interface Platform {
     names(start: string): Promise<string[]>;
     /** Asks that nothing here is ever cleared to make room. False when that is not promised. */
     protect(): Promise<boolean>;
+    /** Bytes in use, about. Null when the browser does not say. */
+    used(): Promise<number | null>;
   };
   /**
    * Offers a file to other apps and to Photos. Works only right after a tap. `closed` means

@@ -9,14 +9,18 @@ import { platform } from '../platform';
 import type { Diary } from './diary';
 import { drawingRatio, page } from './drawingSize';
 import { FrameMeter } from './frameMeter';
-import { Keeper, openLast } from './keeper';
+import { allStored, Keeper, openLast } from './keeper';
+import { squareFor } from './pages';
 import { connectInput } from './paintInput';
 import { settle } from './settle';
 import { applySettings, type Settings } from './settings';
 import { home, onPaper, type View } from './view';
 
-/** `last` is the stored painting, `new` takes its place, and `test` leaves it alone. */
-export type SheetKind = 'last' | 'new' | 'test';
+/**
+ * `last` is the page on the desk, and `new` puts another one there. So does `demo`, but that one
+ * goes again unless the person paints on it. `test` leaves everything alone.
+ */
+export type SheetKind = 'last' | 'new' | 'demo' | 'test';
 
 export interface SheetProblem {
   message: string;
@@ -41,10 +45,12 @@ const patience = [100, 100, 1500, 1500, 3000];
 const stagePause = 6000;
 /** Pixels along the long side of a stage's picture. */
 const stageSize = 512;
+/** The same for the picture in the month. It is as sharp there as the screen of the Duo. */
+const tileSize = 384;
 /** After losing the graphics this often in a minute, the person decides what happens. */
 const mostRecoveries = 2;
 
-/** For the speed test: the reading has to go on, but nothing may replace the painting. */
+/** For the speed test: the reading has to go on, but nothing may change the painting. */
 const nowhere = (): CopyReceiver => {
   const kept = new Set<string>();
   return {
@@ -56,10 +62,7 @@ const nowhere = (): CopyReceiver => {
   };
 };
 
-/** The sheet before, until it is stored. Not one for each screen, because the next can be on another. */
-let closing: Promise<unknown> = Promise.resolve();
-
-export function useSheet(options: SheetUser) {
+export function useSheet(options: SheetUser, first: 'last' | 'new' = 'last') {
   const { log, settings, wetMap } = options;
   const user = useRef(options);
   user.current = options;
@@ -68,11 +71,12 @@ export function useSheet(options: SheetUser) {
   const engineRef = useRef<WatercolorEngine | null>(null);
   const keeperRef = useRef<Keeper | null>(null);
   // Each try gets a new canvas, because one that was refused stays refused.
-  const [sheet, setSheet] = useState<{ number: number; kind: SheetKind }>({ number: 0, kind: 'last' });
+  const [sheet, setSheet] = useState<{ number: number; kind: SheetKind }>({ number: 0, kind: first });
   const [paper, setPaper] = useState<PaperKind>('cold');
   const [problem, setProblem] = useState<SheetProblem | null>(null);
   const [status, setStatus] = useState('');
   const [unsaved, setUnsaved] = useState(false);
+  const [empty, setEmpty] = useState(true);
   const [history, setHistory] = useState<Pick<History, 'back' | 'forward'>>({ back: 0, forward: 0 });
   const [shown, setShown] = useState({ percent: 100, away: false }); // away from the usual view
   // For the log: what was going on when something went wrong.
@@ -93,6 +97,7 @@ export function useSheet(options: SheetUser) {
   const lookBack = () => {
     const { back = 0, forward = 0 } = engineRef.current?.history() ?? {};
     setHistory((was) => (was.back === back && was.forward === forward ? was : { back, forward }));
+    setEmpty(keeperRef.current?.loose ?? true);
     const { x, y, zoom } = viewRef.current;
     const percent = Math.round(zoom * 100);
     const away = percent !== 100 || Math.hypot(x, y) > 1;
@@ -135,6 +140,13 @@ export function useSheet(options: SheetUser) {
   const dryNow = () => {
     engineRef.current?.dryNow();
     changed.current = performance.now();
+  };
+
+  /** Makes the picture for the month anew. Resolves when it is stored. */
+  const keepPicture = async () => {
+    const [engine, keeper] = [engineRef.current, keeperRef.current];
+    if (!engine || !keeper || keeper.loose) return;
+    await keeper.keepPicture(await engine.exportImage({ longEdge: tileSize, area: squareFor(keeper.about.box, page) }));
   };
 
   /**
@@ -200,7 +212,7 @@ export function useSheet(options: SheetUser) {
       },
     });
     newest.current = engine;
-    if (sheet.kind === 'new') {
+    if (sheet.kind === 'new' || sheet.kind === 'demo') {
       viewRef.current = home;
       changed.current = 0;
     }
@@ -264,20 +276,21 @@ export function useSheet(options: SheetUser) {
     const lookUp = async () => {
       const start = performance.now();
       try {
-        const opened = await openLast(platform.files);
+        // Also before a new sheet, or the one before could be lost on the way to its place.
+        await allStored(platform.files);
+        const opened = sheet.kind === 'last' ? await openLast(platform.files) : null;
         log.add(`storage read in ${((performance.now() - start) / 1000).toFixed(1)} s`);
         return opened;
       } catch (error) {
         log.add(`storage: ${String(error)}`);
-        throw new Error('The phone could not open your stored painting. Nothing was deleted.');
+        throw new Error('The phone could not open your stored painting. It may be full. Nothing was deleted.');
       }
     };
 
     inFront
       .then(async () => {
         stopWaiting();
-        await closing;
-        const opened = !left && sheet.kind === 'last' ? await lookUp() : null;
+        const opened = keeper && !left ? await lookUp() : null;
         if (left) return;
         const onSheet = { ...page, paper: opened?.latest.sheet.paper ?? paper };
         await engine.start(canvas, onSheet);
@@ -286,7 +299,7 @@ export function useSheet(options: SheetUser) {
         setPaper(onSheet.paper);
         if (triesLeft.current.length < patience.length) user.current.say(null);
         if (opened) keeper!.resume(opened, onSheet);
-        else keeper?.startNew(onSheet);
+        else keeper?.startNew(onSheet, sheet.kind === 'demo');
         fit();
         fitted = `${canvas.clientWidth} x ${canvas.clientHeight}`;
         if (!platform.isInFront()) engine.rest(); // left while it was starting
@@ -318,6 +331,7 @@ export function useSheet(options: SheetUser) {
           onPainting: (now) => {
             painting = now;
             if (now) {
+              keeper?.byHand();
               strokes += 1;
               strokeTime = performance.now();
             }
@@ -368,13 +382,14 @@ export function useSheet(options: SheetUser) {
       setStatus(`${wet}. ${keeper?.status() ?? 'Test'}.`);
       setUnsaved(keeper?.failing ?? false);
       if (
-        keeper?.recorded && changed.current && performance.now() - changed.current > stagePause &&
+        keeper && changed.current && performance.now() - changed.current > stagePause &&
         !painting && !moving && platform.isInFront() && !engine.history().working
       ) {
         changed.current = 0;
         engine.exportImage({ longEdge: stageSize })
           .then((stage) => keeper.keepStage(stage))
-          .catch((error: unknown) => log.add(`no picture for the replay: ${String(error)}`));
+          .then(keepPicture)
+          .catch((error: unknown) => log.add(`no picture of the pause: ${String(error)}`));
       }
     }, 500);
     const diary = setInterval(() => {
@@ -395,7 +410,7 @@ export function useSheet(options: SheetUser) {
       disconnect();
       engineRef.current = null;
       engine.stop();
-      if (keeper) closing = Promise.all([closing, keeper.close()]);
+      void keeper?.close();
     };
   }, [sheet]);
 
@@ -438,6 +453,8 @@ export function useSheet(options: SheetUser) {
     paper, problem, status, history, shown,
     /** True while the phone refuses to store the painting. */
     unsaved,
-    openSheet, startAgain, travel, dryNow, showAll, seen, measured,
+    /** True until the first stroke. */
+    empty,
+    openSheet, startAgain, travel, dryNow, showAll, seen, keepPicture, measured,
   };
 }

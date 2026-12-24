@@ -1,6 +1,7 @@
 // The icons from design/html.
 const paths = {
   back: 'M14 4L7 11L14 18',
+  next: 'M8 4L15 11L8 18',
   undo: 'M8 4L4 8L8 12M4 8H13A5 5 0 0 1 13 18H9',
   redo: 'M14 4L18 8L14 12M18 8H9A5 5 0 0 0 9 18H13',
   plus: 'M11 4V18M4 11H18',

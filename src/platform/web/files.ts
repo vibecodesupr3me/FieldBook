@@ -63,4 +63,11 @@ export const files: Platform['files'] = {
       return false;
     }
   },
+  async used() {
+    try {
+      return (await navigator.storage.estimate()).usage ?? null;
+    } catch {
+      return null;
+    }
+  },
 };
