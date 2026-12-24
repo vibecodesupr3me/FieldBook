@@ -1,11 +1,12 @@
 // A short diary kept on the phone, so a crash that takes the page with it still
-// leaves a trace. Holds no painting, only what the lab was doing.
-import type { Platform } from '../../platform';
+// leaves a trace. Holds no painting, only what the app was doing. The painting screen and
+// the lab write in the same one, so a report from the lab shows both.
+import type { Platform } from '../platform';
 
-const key = 'field-book.lab-log';
-const longest = 40;
+const key = 'field-book.lab-log'; // from when only the lab had one
+const longest = 80;
 
-export class LabLog {
+export class Diary {
   private lines: string[];
 
   constructor(

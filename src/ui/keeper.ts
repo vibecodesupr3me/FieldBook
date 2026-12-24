@@ -413,6 +413,11 @@ export class Keeper implements CopyReceiver {
     while (this.open.size > 0) await Promise.allSettled([...this.open]);
   }
 
+  /** True while the phone refuses to store something. It is tried again and again. */
+  get failing(): boolean {
+    return this.problem !== '';
+  }
+
   /** For the person. */
   status(): string {
     if (this.problem) return 'Not saved, the phone may be full.';

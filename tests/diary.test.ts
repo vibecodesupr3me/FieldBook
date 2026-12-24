@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { drawingRatio } from '../src/ui/lab/drawingSize';
-import { LabLog } from '../src/ui/lab/labLog';
+import { drawingRatio } from '../src/ui/drawingSize';
+import { Diary } from '../src/ui/diary';
 
 const memory = () => {
   const kept = new Map<string, string>();
@@ -11,14 +11,14 @@ const memory = () => {
 };
 const now = () => new Date(2026, 0, 1, 8, 20, 5);
 
-describe('the lab log', () => {
+describe('the diary', () => {
   it('survives the page being thrown away', () => {
     const storage = memory();
-    const log = new LabLog(storage, now);
+    const log = new Diary(storage, now);
     log.add('started');
     log.still('painting, 2 s');
     log.still('painting, 4 s');
-    expect(new LabLog(storage, now).all()).toEqual([
+    expect(new Diary(storage, now).all()).toEqual([
       '08:20:05 started',
       '08:20:05 still painting, 4 s',
     ]);
@@ -27,10 +27,10 @@ describe('the lab log', () => {
   it('stays short and ignores damaged notes', () => {
     const storage = memory();
     storage.write('field-book.lab-log', '{broken');
-    const log = new LabLog(storage, now);
-    for (let i = 0; i < 50; i += 1) log.add(`${i}`);
-    expect(log.all()).toHaveLength(40);
-    expect(log.all().at(-1)).toContain('49');
+    const log = new Diary(storage, now);
+    for (let i = 0; i < 90; i += 1) log.add(`${i}`);
+    expect(log.all()).toHaveLength(80);
+    expect(log.all().at(-1)).toContain('89');
   });
 });
 

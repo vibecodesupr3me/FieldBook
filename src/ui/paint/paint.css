@@ -1,0 +1,190 @@
+/* The band that iOS sometimes keeps at the top takes this color. */
+:root:has(.paint) {
+  background: var(--paper);
+}
+
+/* The canvas fills the screen, also under the clock. Everything else stays clear of the clock
+   strip on the right, the bar at the bottom, and the fold. Sizes are from design/phase-2. */
+.paint {
+  --top: max(14px, env(safe-area-inset-top));
+  --right: max(14px, env(safe-area-inset-right));
+  --bottom: max(14px, env(safe-area-inset-bottom));
+  --left: max(14px, env(safe-area-inset-left));
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: var(--paper);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.paint > * {
+  position: absolute;
+}
+
+.paint canvas {
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.paint button {
+  border: 0;
+  font: inherit;
+  color: inherit;
+  touch-action: manipulation;
+}
+
+.paint-round {
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 24px;
+  display: grid;
+  place-items: center;
+  background: var(--light);
+}
+
+.paint button:disabled svg {
+  opacity: 0.4;
+}
+
+/* At the head of the tray, which leaves room for it. */
+.paint-back {
+  top: calc(var(--top) + 8px);
+  left: calc(var(--left) + 10px);
+  z-index: 1;
+}
+
+.paint-tray {
+  top: var(--top);
+  left: var(--left);
+  bottom: var(--bottom);
+  width: 68px;
+  padding: 64px 0 10px;
+  border-radius: 34px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-evenly;
+  background: var(--light);
+}
+
+.paint-dab {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border-radius: 50%;
+  background: none;
+}
+
+.paint-dab[aria-pressed='true'] {
+  box-shadow: 0 0 0 3px var(--ink);
+}
+
+.paint-dab img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.paint-top {
+  top: var(--top);
+  right: var(--right);
+  display: flex;
+  gap: 8px;
+}
+
+.paint-tools {
+  left: calc(var(--left) + 82px);
+  right: var(--right);
+  bottom: var(--bottom);
+  padding: 4px;
+  border-radius: 28px;
+  display: flex;
+  background: var(--light);
+}
+
+.paint-tools button {
+  flex: 1;
+  height: 48px;
+  padding: 0;
+  border-radius: 24px;
+  background: none;
+}
+
+.paint-wet {
+  right: var(--right);
+  bottom: var(--bottom);
+  height: 56px;
+  padding: 0 18px;
+  border-radius: 28px;
+  background: var(--light);
+}
+
+.paint-tools button[aria-pressed='true'],
+.paint .paint-wet[aria-pressed='true'] {
+  color: #fff;
+  background: var(--ink);
+  font-weight: 700;
+}
+
+/* Below the buttons at the top. Waits a moment, so what is over at once never flashes up. */
+.paint-message {
+  top: calc(var(--top) + 60px);
+  right: var(--right);
+  max-width: 286px;
+  padding: 11px 18px;
+  border-radius: 23px;
+  background: var(--light);
+  pointer-events: none;
+  animation: paint-message 0.2s 0.3s both;
+}
+
+@keyframes paint-message {
+  from {
+    opacity: 0;
+  }
+}
+
+.paint-problem {
+  top: var(--top);
+  right: var(--right);
+  width: min(360px, 100% - var(--left) - var(--right));
+  display: grid;
+  gap: 10px;
+}
+
+/* The open phone. */
+@media (min-width: 560px) {
+  .paint-tools {
+    right: auto;
+    width: 288px;
+  }
+}
+
+/* The open phone, upright: the paints lie at the bottom. */
+@media (min-width: 560px) and (orientation: portrait) {
+  .paint-back {
+    top: var(--top);
+    left: var(--left);
+  }
+
+  .paint-tray {
+    top: auto;
+    right: var(--right);
+    bottom: calc(var(--bottom) + 64px);
+    width: auto;
+    height: 68px;
+    padding: 0 14px;
+    flex-direction: row;
+  }
+
+  .paint-tools {
+    left: var(--left);
+  }
+}

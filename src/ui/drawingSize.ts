@@ -1,4 +1,4 @@
-import type { Size } from '../../platform';
+import type { Size } from '../platform';
 
 /**
  * Every sheet, in units. As wide as the open phone and taller than when it stands upright,

@@ -1,6 +1,6 @@
 import type { WatercolorEngine } from '../../engine';
 import type { Size } from '../../platform';
-import { FrameMeter, type FrameSummary } from './frameMeter';
+import { FrameMeter, type FrameSummary } from '../frameMeter';
 
 export interface SpeedResult {
   wholePageWet: FrameSummary | null;
