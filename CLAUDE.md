@@ -10,6 +10,7 @@ A watercolor sketchbook for the iPhone Duo and Apple Pencil (USB-C). Web app fir
 - `design/phase-2/`: the same screens fitted to the real phone, and the layouts that were missing. The owner approved them, so they win over the pictures in `design/screens/`.
 - `src/engine/` watercolor engine, `src/platform/` device access, `src/ui/` interface, `tests/` tests.
 - `src/ui/useSheet.ts`: a sheet of paper on the screen, with everything that keeps it safe. The painting screen (`src/ui/paint/`) and the lab both use it.
+- `src/ui/keeper.ts` stores a painting while it is made, `src/ui/pages.ts` knows all pages, `src/ui/month/` shows them.
 - `src/ui/settings.ts`: the version number, and the settings the owner approved.
 
 ## Commands
@@ -44,12 +45,28 @@ Update this section and the current phase at the end of every phase.
 
 1. Pictures only: the missing layouts, plus 06 and 07 with the buttons moved. Done, approved (`design/phase-2/README.md`).
 2. Painting, closed and open (06 and 07), saved automatically. Done, passed on the Duo in version 28. Finish is left out until step 4, because no button may do nothing. The painting is the same one as in the lab.
-3. The paint box (08). **Built in version 29, waiting for the owner's test on the Duo.** Do not start step 4 before that. It lies over the painting, which stays open below. Upright is a new layout without a picture.
-4. Many pages, Finish with a name, and the month (15). `tidy()` in `src/ui/keeper.ts` erases every painting but one when a new sheet starts. Change that before there can be a second page. A new sheet, also in the lab, must never erase a saved page, and the painting on the owner's phone must still open.
+3. The paint box (08). Done, passed on the Duo in version 29, with the faint eye. It lies over the painting, which stays open below. Upright is a new layout without a picture.
+4. Many pages, Finish with a name, and the month (15). **Being built as version 30 on the branch `claude/cool-franklin-yjih0n`. Not ready to merge or to test on the Duo.** See "Step 4, what is left" below.
 5. Home (01), with a small way to open the lab, which the owner needs for reports.
 6. The taped picture, and a backup file to export and import.
 
 Then the owner uses it for a week.
+
+Step 4, what is built (version 30):
+
+- Storage: every painting is a page and stays (`src/ui/pages.ts`, `src/ui/keeper.ts`, "Many pages" in `docs/ENGINE.md`). Only a loose sheet is ever taken away: one without a stroke, or a demo from the lab. The painting of version 29 becomes the first page (`moveIn`).
+- `src/ui/paint/FinishCard.tsx`, `src/ui/month/MonthPage.tsx`, a simple Home with "Keep painting", "Just paint" and "All pages" until step 5, and lab texts that no longer say that a painting is replaced.
+- Decided while building, not yet told to the owner: a page belongs to the day it was started; pages without a name are in the month too, so nothing gets lost; a sheet painted on by hand in the lab is a page like any other; an empty name is allowed; the arrow goes back to where the page was opened from; the month and its colors count strokes, also undone ones.
+
+Step 4, what is left:
+
+1. Browser tests for the new screens in a file of their own, `tests/month.browser.test.ts`, with their own part in `.github/workflows/site.yml` (also in the list of `--exclude`): finish with a name, find it in the month, open it and keep painting; two pages; several on one day; a new page never erases another, also from the lab; phone full while saving the name; buttons large enough, apart, off the fold, the strip and the bar.
+2. One real check with the published version 29 (`git worktree` of `2c4afbf`): paint with it, then open the same storage with version 30, at the same address. The painting must be there and in the month.
+3. Prove the new tests with copies that have one mistake each.
+4. Look at the month, the day card, Finish and Home again at 466 x 678, 466 x 596, 951 x 669, 951 x 587 and 669 x 869, also with real paintings.
+5. All tests and the build, and the published files without a network.
+6. `docs/BRIEF.md` (what the owner said about version 29) and `design/phase-2/README.md` (upright month and upright Finish have no picture).
+7. Then give the owner the compare link and a short list of things to try, and stop. Ask whether they want a way to throw a page away: the approved pictures have none. Ask them to look whether the page sits right after the keyboard was open.
 
 What Phase 1 did:
 

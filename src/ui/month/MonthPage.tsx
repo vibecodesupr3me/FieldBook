@@ -98,7 +98,7 @@ export function MonthPage({ month, onMonth, onBack, onPaint }: MonthPageProps) {
   }, []);
 
   // The page that was painted last is in sight.
-  useEffect(() => deskRef.current?.scrollIntoView({ block: 'nearest' }), [pages, desk, month]);
+  useEffect(() => void deskRef.current?.scrollIntoView({ block: 'nearest' }), [pages, desk, month]);
 
   const open = async (id: string) => {
     try {

@@ -36,7 +36,7 @@
   touch-action: manipulation;
 }
 
-:is(.month, .day) button:not(.main) {
+button:where(:is(.month, .day) :not(.main)) {
   color: inherit;
   background: none;
 }
@@ -267,7 +267,7 @@
     gap: 18px 0;
   }
 
-  .month-back {
+  .month-head .month-back {
     margin-right: 100px; /* so the title goes to the next line */
   }
 
