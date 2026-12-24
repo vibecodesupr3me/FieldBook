@@ -8,9 +8,6 @@ import { mediumTilt, SampleMaker, tiltFrom, type RawPoint } from './samples';
 const pencilKey = 'field-book.pencil';
 /** Milliseconds a finger waits before it paints, in case a second one follows. */
 const waitForSecond = 100;
-/** A tap is shorter than this, in milliseconds, and moves less than this many units. */
-const tapTime = 300;
-const tapSlack = 8;
 
 export interface Hands {
   sheet: Size;
@@ -22,20 +19,13 @@ export interface Hands {
   onPainting(painting: boolean): void;
   /** `hand` when it turned out to be the hand that holds the Pencil. */
   onMoving(moving: boolean, hand: boolean): void;
-  /**
-   * While this is true, a short tap with one finger or the mouse is not paint and goes to
-   * `onTap`. The Pencil always paints.
-   */
-  awaitsTap(): boolean;
-  onTap(): void;
 }
 
 /** Connects the Pencil, fingers or a mouse to the engine. Returns a stop function. */
 export function connectInput(canvas: HTMLCanvasElement, engine: WatercolorEngine, hands: Hands): () => void {
   let active: { id: number; type: string } | null = null; // what paints
   let maker = new SampleMaker();
-  let first: { id: number; type: string; points: RawPoint[]; timer: ReturnType<typeof setTimeout> } | null = null;
-  let tap: { id: number; at: Point; time: number } | null = null; // what may turn out to be one
+  let first: { id: number; points: RawPoint[]; timer: ReturnType<typeof setTimeout> } | null = null;
   // Once a Pencil has been used, fingers stop painting, so a resting hand is safe.
   let pencilSeen = platform.storage.read(pencilKey) === 'yes';
 
@@ -85,21 +75,9 @@ export function connectInput(canvas: HTMLCanvasElement, engine: WatercolorEngine
 
   const startFirst = () => {
     if (!first) return;
-    const { id, type, points } = first;
+    const { id, points } = first;
     forgetFirst();
-    tap = null;
-    paint(id, type, points);
-  };
-
-  /** Paints once it is clear that it is neither the first of two fingers nor a tap. */
-  const holdBack = (event: PointerEvent, wait: number) => {
-    const points = [toRaw(event, canvas.getBoundingClientRect())];
-    first = { id: event.pointerId, type: event.pointerType, points, timer: setTimeout(startFirst, wait) };
-  };
-
-  const mayBeTap = (event: PointerEvent) => {
-    tap = hands.awaitsTap() ? { id: event.pointerId, at: spot(event), time: event.timeStamp } : null;
-    return tap !== null;
+    paint(id, 'touch', points);
   };
 
   const wasHand = (time: number) => {
@@ -113,13 +91,12 @@ export function connectInput(canvas: HTMLCanvasElement, engine: WatercolorEngine
     if (active && active.type !== 'touch') return; // the hand that holds the Pencil
     fingers.down(event.pointerId, spot(event), hands.view());
     if (fingers.count > 1) {
-      tap = null;
       forgetFirst();
       stopPainting();
-      return;
+    } else if (!pencilSeen) {
+      const points = [toRaw(event, canvas.getBoundingClientRect())];
+      first = { id: event.pointerId, points, timer: setTimeout(startFirst, waitForSecond) };
     }
-    const wait = mayBeTap(event) ? tapTime : waitForSecond;
-    if (!pencilSeen) holdBack(event, wait);
   };
 
   const down = (event: PointerEvent) => {
@@ -128,7 +105,6 @@ export function connectInput(canvas: HTMLCanvasElement, engine: WatercolorEngine
     if (type === 'pen') {
       if (!pencilSeen) platform.storage.write(pencilKey, 'yes');
       pencilSeen = true;
-      tap = null;
       // It takes over from a hand that landed first.
       forgetFirst();
       wasHand(event.timeStamp);
@@ -136,16 +112,11 @@ export function connectInput(canvas: HTMLCanvasElement, engine: WatercolorEngine
     }
     if (active || first || fingers.count > 1) return;
     canvas.setPointerCapture(id);
-    if (type !== 'pen' && mayBeTap(event)) holdBack(event, tapTime);
-    else paint(id, type, [toRaw(event, canvas.getBoundingClientRect())]);
+    paint(id, type, [toRaw(event, canvas.getBoundingClientRect())]);
   };
 
   const move = (event: PointerEvent) => {
     const { pointerId: id } = event;
-    if (id === tap?.id) {
-      const { x, y } = spot(event);
-      if (Math.hypot(x - tap.at.x, y - tap.at.y) > tapSlack) tap = null;
-    }
     if (id === active?.id || id === first?.id) {
       const box = canvas.getBoundingClientRect();
       const points = allPoints(event).map((each) => toRaw(each, box));
@@ -162,14 +133,6 @@ export function connectInput(canvas: HTMLCanvasElement, engine: WatercolorEngine
 
   const lift = (event: PointerEvent) => {
     const { pointerId: id } = event;
-    if (id === tap?.id) {
-      const short = event.timeStamp - tap.time < tapTime;
-      tap = null;
-      if (short) {
-        forgetFirst();
-        hands.onTap();
-      }
-    }
     if (id === first?.id) startFirst(); // a short tap still leaves a dot
     if (id === active?.id) stopPainting();
     const { moving } = fingers;
@@ -179,7 +142,6 @@ export function connectInput(canvas: HTMLCanvasElement, engine: WatercolorEngine
 
   /** The phone took these touches back, as it does with the side of a hand. */
   const cancel = (event: PointerEvent) => {
-    tap = null;
     if (event.pointerType === 'touch' && fingers.count > 1) wasHand(event.timeStamp);
     lift(event);
   };

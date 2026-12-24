@@ -25,6 +25,11 @@ Not drawn yet: where the taped picture and the backup file go. Show those before
 2. Screen 06 is B.
 3. All other pictures are fine as they are.
 
+## Built differently from the pictures
+
+- With nine paints, a swap sign takes the place of the +. Without it, the box could not be opened any more to swap one.
+- 08 on the open phone held upright has no picture: your paints above the fold, the box below it.
+
 ## Making them again
 
 `mock.html` draws them and `render.mjs` saves them: `node design/phase-2/render.mjs`. It also checks the rules above and lists what breaks them. With `--guides` it draws the strip, the bar and the fold; give another folder first, so it does not replace the pictures here. `engine-wet-map.jpg` was painted by the real engine.

@@ -90,7 +90,7 @@ Picture: `screens/07-just-paint-open.jpg`. Markup: `html/07-just-paint-open.html
 
 Open the phone and the page fills the whole screen. The eye button hides every tool but the paper.
 
-Behavior: The eye button hides every tool. A tap with a finger brings them back.
+Behavior: The eye button hides every tool and becomes very faint itself. A tap on it brings them back.
 
 Goes to: Back → 01; Add a paint, up to nine → 08; Wet map → 12; Finish → 14.
 

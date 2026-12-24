@@ -43,8 +43,8 @@ Update this section and the current phase at the end of every phase.
 **Phase 2 (a complete small app) is going on, with the owner's go. Do not start Phase 3.** The owner's order, with a stop to test after each step:
 
 1. Pictures only: the missing layouts, plus 06 and 07 with the buttons moved. Done, approved (`design/phase-2/README.md`).
-2. Painting, closed and open (06 and 07), saved automatically. **Built in version 28, waiting for the owner's test on the Duo.** Do not start step 3 before that. Finish is left out until step 4 and the + until step 3, because no button may do nothing. The painting is the same one as in the lab.
-3. The paint box (08).
+2. Painting, closed and open (06 and 07), saved automatically. Done, passed on the Duo in version 28. Finish is left out until step 4, because no button may do nothing. The painting is the same one as in the lab.
+3. The paint box (08). **Built in version 29, waiting for the owner's test on the Duo.** Do not start step 4 before that. It lies over the painting, which stays open below. Upright is a new layout without a picture.
 4. Many pages, Finish with a name, and the month (15). `tidy()` in `src/ui/keeper.ts` erases every painting but one when a new sheet starts. Change that before there can be a second page. A new sheet, also in the lab, must never erase a saved page, and the painting on the owner's phone must still open.
 5. Home (01), with a small way to open the lab, which the owner needs for reports.
 6. The taped picture, and a backup file to export and import.
@@ -76,8 +76,11 @@ Decisions:
 - Wet bare paper shows as a cool tone until it is dry, because the owner lost sight of it after two or three strokes of water. It never changes the color of paint.
 - No grey bands around the paper. The painting keeps its size and stays centered when the phone opens or turns. Every sheet is large enough for all positions from the start (951 x 934), and the phone shows more or less of it.
 - The closed phone cannot show the whole sheet at once, because zooming out stops where grey would show. The owner is fine with that.
-- Undo starts anew after the app was fully closed or the graphics were lost. Folding and rotating keep it. The owner is fine with that. From version 28 it also starts anew after going Home; the owner has not judged that yet.
+- Undo starts anew after the app was fully closed or the graphics were lost. Folding and rotating keep it. The owner is fine with that. From version 28 it also starts anew after going Home, which is fine with the owner too.
 - Wet map is a simple on/off button on 07 already. The closed phone has no button for it, so the map is off there and comes back when the phone opens.
+- The eye hides every tool and becomes very faint itself. A tap on it, with the Pencil or a finger, brings them back.
+- The painting screen has no % button for the usual view. The owner does not miss it, and zooming out all the way ends there on the open phone held sideways.
+- With nine paints, the + becomes a swap sign. The pictures have no button there, but then a paint could never be swapped again.
 - Screen 06 is layout B: paints in a column on the left, tools at the bottom, as on 07.
 - After the phone closed the app, it opens on the screen where the person was.
 - No white paint: leave paper bare, or use Lift.
@@ -97,6 +100,5 @@ Not decided. Ask the owner; the suggestions are only proposals.
 
 - Phase 1, round 3: the first round 2 engines lost Safari's graphics on the Duo (error 37442). **Solved in version 15**: having the chip add up which tiles are wet was the cause, and `src/engine/wetTiles.ts` replaced it. See the last points of `docs/ENGINE.md` before adding any drawing or reading back. Still open: returning from another app with a wet wash sometimes loses the graphics (once in an earlier version, once in version 16, most returns are fine). Version 18 returns gently; **not proven** to help: so far all returns with wet paint were fine, at least seventeen, after 4 to 33 seconds. From version 22 the painting comes back by itself when that happens. That worked once on the Duo, as far as the report shows with the Crash test. Undo uses up to 189 MB more graphics memory from version 23, the larger sheet about 46 MB more from version 24, and smooth edges about 11 MB more from version 26, so keep watching this.
 - Phase 1: is the grid fine enough? The small steps along edges did bother the owner, and version 26 smooths them. A finer grid would be more work for the chip and changes the look, so only if that is not enough.
-- Phase 2: does the painting screen need a way back to the usual view after zooming, as the % button in the lab? It is not in the approved pictures.
 - Phase 6: the middle cards on screen 17 cross the fold. Suggested: shift them.
 - No phase given: the mixing tray on 07 (suggested Phase 3), "Print the month" and "Make a video" (suggested Phase 6). Hidden until built.
