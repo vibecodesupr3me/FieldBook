@@ -92,6 +92,7 @@ The paint should behave like watercolor: it flows, blooms, dries, and layers. Th
 - Version 26, page upright, smooth edges: whole page wet 60 frames a second, slowest frame 18 ms. Painting 62, slowest 28 ms. Moving the page 60, slowest 39 ms (30 moves, zoomed in to 171%). While copying 60, slowest 48 ms, longest copy 1.6 seconds. A picture of the whole sheet still takes 2.3 seconds.
 - Same version, started anew three times with wet paint, twice on the closed phone: the painting came back in 1.0 seconds each time (234 pieces), nothing damaged. No graphics were lost.
 - The owner about the feel of the paint in version 26: "Yeah it feels great". That ends Phase 1.
+- Version 27, the ends of strokes: the picture the owner saved after it shows all of them round.
 
 ### What happens when the phone opens or closes
 

@@ -209,7 +209,7 @@ Passed on the Duo in version 26, with the whole page wet at 60 frames a second. 
 
 ## The ends of strokes
 
-New in version 27, **not tested on the Duo yet**. In a picture from the Duo, one stroke ended in a straight side with a square corner, as if it had been cut off. No paint was lost: the wobble that makes edges look made by hand did it.
+Passed on the Duo in version 27: the picture the owner saved with it shows all stroke ends round. Before that, in a picture from the Duo, one stroke ended in a straight side with a square corner, as if it had been cut off. No paint was lost: the wobble that makes edges look made by hand did it.
 
 - That wobble is noise on a square grid, with lumps as large as 19 cells. At a round end, two of those can turn out as two straight sides. About 6 in 100 ends had some square corner, and 1 in 200 one as clear as in that picture.
 - Turning the grid only turns the corners with it (measured: 6 in 100 as before). So the lumps now grow calmer past the end of the line, up to 80% for the broad ones and 30% for the small ones. In 700 ends drawn with that formula, none had a square corner.
