@@ -1,0 +1,267 @@
+<!doctype html>
+<!-- Draws the pictures in this folder. Not part of the app. See README.md. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Field Book, phase 2 pictures</title>
+<link rel="stylesheet" href="../../node_modules/@fontsource/figtree/500.css">
+<link rel="stylesheet" href="../../node_modules/@fontsource/figtree/700.css">
+<link rel="stylesheet" href="../../node_modules/@fontsource/caveat/600.css">
+<style>
+:root { --ink: #2a2230; --action: #b8391a; --background: #f1f3f4; --paper: #fcfbf8; --light: #e6eaec; --water: #cfe6ee;
+  /* What the phone keeps for itself, as env(safe-area-inset-*) reports it. */
+  --right: 84px; --bottom: 34px; }
+* { box-sizing: border-box; min-width: 0; min-height: 0; }
+body { margin: 0; font: 500 15px/1.35 Figtree, sans-serif; color: var(--ink); }
+button { font: inherit; color: inherit; border: 0; background: none; padding: 0; }
+img { display: block; }
+.screen { position: relative; overflow: hidden; background: var(--background); }
+.screen.upright { --right: 14px; }
+.paint { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.abs { position: absolute; }
+.row { display: flex; align-items: center; gap: 8px; }
+.col { display: flex; flex-direction: column; }
+.between { justify-content: space-between; }
+.hand { font: 600 34px/1 Caveat, cursive; white-space: nowrap; }
+.big { font-size: 17px; font-weight: 700; }
+.round { flex: none; width: 48px; height: 48px; border-radius: 24px; display: grid; place-items: center; background: var(--light); }
+.round.white { background: #fff; }
+.pill { height: 52px; padding: 0 18px; border-radius: 26px; display: grid; place-items: center; white-space: nowrap; background: var(--light); }
+.pill.main { background: var(--action); color: #fff; font-weight: 700; font-size: 17px; }
+.pill.white { background: #fff; }
+.pill.on, .tools .on { background: var(--ink); color: #fff; font-weight: 700; }
+.top { height: 48px; border-radius: 24px; }
+.low { height: 56px; border-radius: 28px; }
+.off { opacity: .4; }
+.tools { display: flex; padding: 4px; border-radius: 28px; background: var(--light); }
+.tools button { flex: 1; height: 48px; border-radius: 24px; }
+.tray { background: var(--light); border-radius: 34px; }
+.tray.side { width: 68px; padding: 8px 0 10px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; }
+.dab { flex: none; width: var(--dab, 52px); height: var(--dab, 52px); border-radius: 50%; }
+.dab img { width: 100%; height: 100%; }
+.dab.on { box-shadow: 0 0 0 3px var(--ink); }
+.plus { flex: none; width: 46px; height: 46px; border-radius: 50%; border: 2px dashed var(--ink); display: grid; place-items: center; }
+.water { height: 44px; padding: 0 12px; border-radius: 22px; background: var(--water); }
+.slot { border: 2px dashed #a9aab4; border-radius: 18px; }
+.tile { position: relative; overflow: hidden; background: var(--paper); }
+.tile img { position: absolute; width: 408%; height: 306%; max-width: none; }
+.name { font: 600 22px/1 Caveat, cursive; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 3px 4px 0; }
+.count { position: absolute; right: 6px; top: 6px; min-width: 26px; height: 26px; border-radius: 13px; display: grid; place-items: center; background: var(--ink); color: #fff; font-size: 14px; font-weight: 700; }
+.card { border-radius: 26px; background: var(--background); box-shadow: 0 10px 40px #2a223033; }
+.small { font-size: 13px; }
+/* What iOS draws over the page: only here to show that nothing lies under it. */
+.ios { position: absolute; right: 0; width: var(--right); display: grid; justify-items: center; align-content: center; gap: 7px; font-weight: 700; font-size: 15px; }
+.bar { position: absolute; left: 50%; bottom: 8px; width: 150px; margin-left: -75px; height: 5px; border-radius: 3px; background: var(--ink); }
+.guide { position: absolute; background: #1769ff14; outline: 1px dashed #1769ff88; }
+.crease { position: absolute; background: #c9cdd1; }
+</style>
+</head>
+<body>
+<script>
+const icons = {
+  back: 'M14 4L7 11L14 18', next: 'M8 4L15 11L8 18', plus: 'M11 4V18M4 11H18', tick: 'M4 12L9 17L18 6',
+  undo: 'M8 4L4 8L8 12M4 8H13A5 5 0 0 1 13 18H9', redo: 'M14 4L18 8L14 12M18 8H9A5 5 0 0 0 9 18H13',
+  eye: 'M2 11C5 6 8 5 11 5S17 6 20 11C17 16 14 17 11 17S5 16 2 11ZM11 9A2 2 0 1 0 11 13A2 2 0 1 0 11 9',
+  book: 'M11 6C9 4 6 4 3 4V17C6 17 9 17 11 19C13 17 16 17 19 17V4C16 4 13 4 11 6ZM11 6V19',
+};
+const icon = (name, size = 22) => `<svg width="${size}" height="${size}" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[name]}"/></svg>`;
+const round = (name, more = '') => `<button class="round ${more}">${icon(name)}</button>`;
+const names = ['Violet', 'Coral', 'Yellow', 'Indigo', 'Teal', 'Cerulean', 'Green', 'Viridian', 'Rose', 'Ochre', 'Umber', 'Grey'];
+const bars = { Teal: '#12808e', Coral: '#ee704a', Green: '#5e7c2e', Yellow: '#f6c834' };
+const swatch = (name) => `<img src="../assets/swatch-${name.toLowerCase()}.webp" alt="">`;
+const five = ['Coral', 'Rose', 'Green', 'Viridian', 'Cerulean'];
+const nine = [...five, 'Yellow', 'Indigo', 'Violet', 'Umber'];
+const dabs = (list) => list.map((name, i) => `<button class="dab ${i ? '' : 'on'}">${swatch(name)}</button>`);
+const plus = `<button class="plus">${icon('plus')}</button>`;
+const tools = `<div class="tools" style="width:100%"><button class="on">Brush</button><button>Water</button><button>Lift</button></div>`;
+
+const picture = (src) => `<img class="paint" src="${src}" alt="">`;
+const at = (style, inside, more = '') => `<div class="abs ${more}" style="${style}">${inside}</div>`;
+
+/** The pages of the sample month: which picture of month-sheet.jpg, the day and the name. */
+const month = [
+  [0, 1, 'Hills'], [1, 2, 'Leaf'], [2, 4, 'Lemons'], [3, 5, 'Rain'], [4, 7, 'Boat'], [5, 8, 'Cup'],
+  [6, 10, 'Poppy'], [7, 12, 'Pear'], [8, 14, 'Moon'], [9, 15, 'Fish'], [10, 17, 'Tree', 3], [11, 19, 'Headland'],
+];
+const tile = (which, size, more = '') => `<div class="tile" style="${size};${more}"><img src="../assets/month-sheet.jpg" alt="" style="left:${-(which % 4) * 102 - 1}%;top:${-Math.floor(which / 4) * 102 - 1}%"></div>`;
+const pages = (columns) => month.map(([which, day, name, count]) => `<button class="col" style="gap:5px;text-align:left">
+  <div style="position:relative;width:100%">${tile(which, 'width:100%;aspect-ratio:1')}${count ? `<span class="count">${count}</span>` : ''}</div>
+  <span class="name" style="max-width:100%">${day}&ensp;${name}</span></button>`).join('');
+
+// --- 06 and 07 ---------------------------------------------------------------------------------
+
+/** 06 as it was drawn: a tray along the bottom. */
+function closedTray({ many }) {
+  const list = many ? nine : five;
+  const water = `<button class="water">Water</button>`;
+  const rows = many
+    ? `<div class="row between">${dabs(list).slice(0, 5).join('')}<span style="width:62px"></span></div><div class="row between">${dabs(list).slice(5).join('')}<span style="width:46px"></span>${water}</div>`
+    : `<div class="row between" style="gap:0">${dabs(list).join('')}${plus.replace('class="plus"', 'class="plus" style="width:44px;height:44px"')}${water}</div>`;
+  return `${picture('../assets/just-paint-closed.jpg')}
+    ${at('left:14px;right:var(--right);top:14px', `${round('back')}<div class="row">${round('undo')}${round('redo', 'off')}<button class="pill main top" style="padding:0 22px">Finish</button></div>`, 'row between')}
+    ${at(`left:14px;right:var(--right);bottom:var(--bottom);--dab:44px;padding:${many ? 12 : 14}px 10px;border-radius:36px;gap:8px`, rows, 'tray col')}`;
+}
+
+/** 06 with everything where 07 has it. */
+function closedSide({ many }) {
+  return `${picture('../assets/just-paint-closed.jpg')}
+    ${at('left:14px;top:14px;bottom:var(--bottom)', `${round('back')}${dabs(many ? nine : five).join('')}${many ? '' : plus}`, 'tray side')}
+    ${at('right:var(--right);top:14px', `${round('eye')}${round('undo')}${round('redo', 'off')}<button class="pill main top" style="padding:0 22px">Finish</button>`, 'row')}
+    ${at('left:96px;right:var(--right);bottom:var(--bottom)', tools)}`;
+}
+
+function open({ many, wet, height }) {
+  const tight = many && height < 620 ? '--dab:46px' : '';
+  return `${picture(wet ? 'engine-wet-map.jpg' : '../assets/just-paint-open.jpg')}
+    ${at(`left:14px;top:14px;bottom:var(--bottom);${tight}`, `${round('back')}${dabs(many ? nine : five).join('')}${many ? '' : plus}`, 'tray side')}
+    ${at('right:var(--right);top:14px', `${round('eye')}${round('undo')}${round('redo', 'off')}`, 'row')}
+    ${at('left:96px;width:288px;bottom:var(--bottom)', tools)}
+    ${at('right:var(--right);bottom:var(--bottom)', `<button class="pill low ${wet ? 'on' : ''}">Wet map</button><button class="pill main low" style="padding:0 28px;font-size:15px">Finish</button>`, 'row')}`;
+}
+
+function upright({ many }) {
+  return `${picture('../assets/just-paint-open.jpg')}
+    ${at('left:14px;top:14px', round('back'))}
+    ${at('right:14px;top:14px', `${round('eye')}${round('undo')}${round('redo', 'off')}`, 'row')}
+    ${at('left:14px;right:14px;bottom:calc(var(--bottom) + 64px);height:68px;padding:0 14px', `${dabs(many ? nine : five).join('')}${many ? '' : plus}`, 'tray row between')}
+    ${at('left:14px;width:288px;bottom:var(--bottom)', tools)}
+    ${at('right:14px;bottom:var(--bottom)', `<button class="pill low">Wet map</button><button class="pill main low" style="padding:0 28px;font-size:15px">Finish</button>`, 'row')}`;
+}
+
+/** The question that Finish asks. High up, so the keyboard has room below it. */
+const finish = (place) => at(`${place};padding:16px`, `
+  <div class="row" style="gap:12px">${round('back', 'white')}<span class="hand">Finish the page</span></div>
+  <label class="col" style="gap:6px;margin-top:14px"><span style="font-weight:700">Name</span>
+    <span class="hand" style="height:56px;padding:0 18px;border-radius:18px;background:#fff;box-shadow:inset 0 0 0 2px var(--ink);display:flex;align-items:center;font-size:30px">Poppies<i style="width:2px;height:28px;margin-left:3px;background:var(--action)"></i></span></label>
+  <button class="pill main" style="width:100%;margin-top:14px">Save the page</button>`, 'card');
+const finishClosed = () => picture('../assets/just-paint-closed.jpg') + finish('left:14px;right:var(--right);top:14px');
+const finishOpen = () => picture('../assets/just-paint-open.jpg') + finish('left:489px;right:var(--right);top:14px');
+
+// --- 08 ----------------------------------------------------------------------------------------
+
+const six = names.slice(0, 6);
+const ticked = `<span style="position:absolute;right:0;top:0;width:28px;height:28px;border-radius:50%;background:var(--ink);color:#fff;display:grid;place-items:center">${icon('tick', 17)}</span>`;
+const box = (size, mine, full) => names.map((name) => `<button class="col ${full && !mine.includes(name) ? 'off' : ''}" style="position:relative;align-items:center;justify-content:center;gap:2px"><span style="width:${size}px;height:${size}px">${swatch(name).replace('alt=""', 'alt="" style="width:100%"')}</span><span>${name}</span>${mine.includes(name) ? ticked : ''}</button>`).join('');
+const help = (full) => (full ? 'Nine is the limit. Tap one of yours to swap it out.' : 'Tap a paint to add it. Tap it again to take it out.');
+
+function paintsClosed({ many }) {
+  const mine = many ? names.slice(0, 9) : six;
+  const cells = Array.from({ length: 9 }, (_, i) => (mine[i] ? `<button class="dab" style="--dab:50px">${swatch(mine[i])}</button>` : '<span class="slot" style="width:46px;height:46px;border-radius:50%"></span>'));
+  return at('left:14px;right:var(--right);top:14px;bottom:var(--bottom);gap:10px', `
+    <div class="row between"><div class="row" style="gap:12px">${round('back', 'white')}<span class="hand">Your paints</span></div></div>
+    <div style="flex:none;padding:8px;border-radius:22px;background:#fff;display:grid;grid-template-columns:repeat(5,1fr);place-items:center;gap:4px 0">${cells.join('')}<b style="white-space:nowrap">${mine.length} of 9</b></div>
+    <div class="small" style="flex:none;font-size:15px">${help(many)}</div>
+    <div style="flex:1;display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:1fr;gap:2px 6px">${box(68, mine, many)}</div>
+    <button class="pill main" style="flex:none">Done</button>`, 'col');
+}
+
+function paintsOpen({ many, height }) {
+  const mine = many ? names.slice(0, 9) : six;
+  const cells = Array.from({ length: 9 }, (_, i) => (mine[i] ? `<button class="col" style="border-radius:18px;background:#fff;align-items:center;justify-content:center;gap:2px"><span style="width:72px;height:72px">${swatch(mine[i]).replace('alt=""', 'alt="" style="width:100%"')}</span><span>${mine[i]}</span></button>` : '<span class="slot"></span>'));
+  const rows = height < 620 ? 110 : 122;
+  return `${at('left:50%;top:0;right:0;bottom:0;background:var(--paper)', '')}${at('left:50%;top:0;bottom:0;width:1px;background:#c9cdd1', '')}
+    ${at('left:24px;width:427px;top:20px;bottom:var(--bottom);gap:18px', `
+      <div class="row" style="gap:14px">${round('back', 'white')}<span class="hand" style="flex:1">Your paints</span><b style="font-size:20px">${mine.length} of 9</b></div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:${rows}px;gap:10px">${cells.join('')}</div>
+      <div style="font-size:17px">${help(many)}</div>`, 'col')}
+    ${at('left:499px;right:var(--right);top:20px;bottom:var(--bottom);gap:14px', `
+      <div style="flex:none;height:48px;display:flex;align-items:center;font-size:22px;font-weight:700">Paint box</div>
+      <div style="flex:1;max-height:450px;display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:1fr;gap:4px 6px">${box(80, mine, many)}</div>
+      <button class="pill main" style="flex:none;margin-top:auto">Done</button>`, 'col')}`;
+}
+
+// --- 15 ----------------------------------------------------------------------------------------
+
+const most = [['Teal', 88], ['Coral', 70], ['Green', 58], ['Yellow', 44]];
+const title = `<div class="row between"><span class="hand" style="font-size:46px">December</span><div class="row" style="gap:0;margin-right:-11px"><button style="width:44px;height:44px;display:grid;place-items:center">${icon('back')}</button><button class="off" style="width:44px;height:44px;display:grid;place-items:center">${icon('next')}</button></div></div>`;
+
+function monthClosed() {
+  return `${at('inset:0;background:var(--paper)', '')}
+    ${at('left:14px;right:var(--right);top:88px;bottom:0;display:grid;grid-template-columns:repeat(3,1fr);align-content:start;gap:12px', pages(3))}
+    ${at('left:0;right:0;top:0;height:76px;background:var(--background)', '')}
+    ${at('left:14px;right:var(--right);top:14px;gap:14px', `${round('back', 'white')}<div style="flex:1;padding-right:11px">${title}</div>`, 'row')}
+    ${at('left:0;right:0;bottom:0;height:110px;background:linear-gradient(#fcfbf800,var(--paper) 30%)', '')}
+    ${at('left:14px;right:var(--right);bottom:var(--bottom)', '<button class="pill main" style="width:100%">New page</button>')}`;
+}
+
+function monthOpen({ day }) {
+  // The fold lies in the space between the first and the second column.
+  const wide = 117, gap = 16, left = 951 / 2 - gap / 2 - wide;
+  return `${at('left:326px;top:0;right:0;bottom:0;background:var(--paper)', '')}
+    ${at(`left:${left}px;right:var(--right);top:20px;bottom:0;display:grid;grid-template-columns:repeat(4,${wide}px);align-content:start;gap:${gap}px`, pages(4))}
+    ${at('left:24px;width:278px;top:20px;bottom:var(--bottom)', `
+      <div class="col" style="gap:18px">${round('back', 'white')}${title}</div>
+      <div class="col" style="gap:10px"><span class="big">Colors you used most</span>${most.map(([name, share]) => `<div class="row" style="gap:12px"><span style="width:44px;height:44px">${swatch(name)
+        .replace('alt=""', 'alt="" style="width:100%"')}</span><div class="col" style="flex:1;gap:4px"><span>${name}</span><span style="width:${share}%;height:10px;border-radius:5px;background:${bars[name]}"></span></div></div>`).join('')}</div>
+      <button class="pill main">New page</button>`, 'col between')}
+    ${day ? `${at('inset:0;background:#2a223055', '')}${at('left:489px;right:var(--right);top:104px;padding:16px;gap:14px', `
+      <div class="row" style="gap:12px">${round('back', 'white')}<span class="hand">17 December</span></div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">${[[10, 'Tree'], [2, 'Two lemons'], [7, 'Pear again']].map(([which, name]) => `<button class="col" style="gap:5px;text-align:left">${tile(which, 'width:100%;aspect-ratio:1;border-radius:12px')}<span class="name" style="max-width:100%">${name}</span></button>`).join('')}</div>`, 'card col')}` : ''}`;
+}
+
+// --- 01 ----------------------------------------------------------------------------------------
+
+const week = [['M 14', 8], ['T 15', 9], ['W 16'], ['T 17', 10], ['F 18'], ['S 19', 11, true], ['S 20']];
+const days = (size) => week.map(([label, which, today]) => {
+  const frame = `width:${size};aspect-ratio:1;border-radius:${size === '100%' ? 16 : 10}px`;
+  const inside = which === undefined ? `<span class="slot" style="${frame};border-width:1.5px"></span>` : `<span style="${frame};overflow:hidden;${today ? 'box-shadow:0 0 0 3px var(--action)' : ''}">${tile(which, 'width:100%;height:100%')}</span>`;
+  return `<button class="col" style="align-items:center;gap:6px"><span style="font-size:14px">${label}</span>${inside}</button>`;
+});
+const last = (style) => `<button style="position:relative;overflow:hidden;border-radius:24px;${style}"><img src="../assets/stage-4-grass.jpg" alt="" style="width:100%;height:100%;object-fit:cover;object-position:50% 40%"><span class="pill white" style="position:absolute;left:14px;bottom:14px;font-weight:700">Keep painting</span></button>`;
+const foot = `<div class="row between small" style="height:44px"><button style="height:44px;padding-right:20px;text-decoration:underline;text-underline-offset:3px">Paint lab</button><span>Version 28</span></div>`;
+
+const homeClosed = () => at('left:20px;right:var(--right);top:20px;bottom:calc(var(--bottom) - 8px);gap:16px', `
+  <div class="row between" style="flex:none"><span class="hand" style="font-size:44px">Field Book</span>${round('book', 'white')}</div>
+  <div class="row between" style="flex:none">${days('46px').join('')}</div>
+  ${last('flex:1')}
+  <div class="col" style="flex:none;gap:4px"><button class="pill main" style="height:64px;border-radius:32px">Just paint</button>${foot}</div>`, 'col');
+
+const homeOpen = () => `${at('left:50%;top:0;right:0;bottom:0;background:var(--paper)', '')}${at('left:50%;top:0;bottom:0;width:1px;background:#c9cdd1', '')}
+  ${at('left:24px;width:427px;top:20px;bottom:calc(var(--bottom) - 8px)', `
+    <span class="hand" style="font-size:50px">Field Book</span>
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:16px 14px">${days('100%').join('')}<button class="col" style="align-items:center;gap:6px"><span style="font-size:14px">All pages</span><span style="width:100%;aspect-ratio:1;border-radius:16px;background:#fff;display:grid;place-items:center">${icon('book', 34)}</span></button></div>
+    <div class="col" style="gap:4px"><button class="pill main" style="height:64px;border-radius:32px">Just paint</button>${foot}</div>`, 'col between')}
+  ${at('left:499px;right:var(--right);top:24px;bottom:var(--bottom)', last('width:100%;height:100%'))}`;
+
+// --- every picture ------------------------------------------------------------------------------
+
+const closed = [466, 678], wide = [951, 669], short = [951, 587], tall = [669, 869];
+window.shots = {
+  '01-home-closed': [homeClosed, closed],
+  '01-home-open': [homeOpen, wide],
+  '01-home-open-short': [homeOpen, short],
+  '06-closed-a-five': [closedTray, closed],
+  '06-closed-a-nine': [closedTray, closed, { many: true }],
+  '06-closed-b-five': [closedSide, closed],
+  '06-closed-b-nine': [closedSide, closed, { many: true }],
+  '07-open': [open, wide],
+  '07-open-nine': [open, wide, { many: true }],
+  '07-open-short': [open, short, { many: true }],
+  '07-open-wet-map': [open, wide, { wet: true }],
+  '07-upright': [upright, tall],
+  '07-upright-nine': [upright, tall, { many: true }],
+  '08-paints-closed': [paintsClosed, closed],
+  '08-paints-closed-nine': [paintsClosed, closed, { many: true }],
+  '08-paints-open': [paintsOpen, wide],
+  '08-paints-open-short': [paintsOpen, short, { many: true }],
+  '15-month-closed': [monthClosed, closed],
+  '15-month-open': [monthOpen, wide],
+  '15-month-open-short': [monthOpen, short],
+  '15-month-open-day': [monthOpen, wide, { day: true }],
+  'finish-closed': [finishClosed, closed],
+  'finish-open': [finishOpen, wide],
+  'finish-open-short': [finishOpen, short],
+};
+
+window.draw = (name, guides) => {
+  const [make, [width, height], options = {}] = window.shots[name];
+  const phoneClosed = width === 466, isTall = height > width && !phoneClosed;
+  // The strip sits at the top of the glass. A short page begins 82 lower.
+  const down = height === 587 ? -82 : 0;
+  const clock = isTall ? '' : `<div class="ios" style="top:${(phoneClosed ? 87 : 23) + down}px;height:${phoneClosed ? 60 : 82}px"><span>9:41</span><svg width="44" height="14" viewBox="0 0 44 14" fill="currentColor"><path d="M0 9h3v4H0zM5 6h3v7H5zM10 3h3v10h-3z"/><path fill-rule="evenodd" d="M21 1h18a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H21a3 3 0 0 1-3-3V4a3 3 0 0 1 3-3Zm0 1.5A1.5 1.5 0 0 0 19.500 4v6A1.500 1.500 0 0 0 21 11.500h18a1.500 1.500 0 0 0 1.500-1.500V4A1.500 1.500 0 0 0 39 2.500ZM21 4h13v6H21Z"/></svg></div>`;
+  const fold = phoneClosed ? '' : isTall ? '<div class="guide" style="left:0;right:0;top:391px;height:4px"></div>' : '<div class="guide" style="top:0;bottom:0;left:473px;width:4px"></div>';
+  document.body.innerHTML = `<div class="screen ${isTall ? 'upright' : ''}" style="width:${width}px;height:${height}px">${make({ ...options, height })}${clock}<div class="bar"></div>${guides ? `${fold}<div class="guide" style="right:0;top:0;bottom:0;width:var(--right)"></div><div class="guide" style="left:0;right:0;bottom:0;height:var(--bottom)"></div>` : ''}</div>`;
+};
+</script>
+</body>
+</html>
