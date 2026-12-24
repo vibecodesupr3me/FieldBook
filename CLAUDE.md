@@ -58,6 +58,8 @@ Step 4, what is built (version 30):
 - `src/ui/paint/FinishCard.tsx`, `src/ui/month/MonthPage.tsx`, a simple Home with "Keep painting", "Just paint" and "All pages" until step 5, and lab texts that no longer say that a painting is replaced.
 - Decided while building, not yet told to the owner: a page belongs to the day it was started; pages without a name are in the month too, so nothing gets lost; a sheet painted on by hand in the lab is a page like any other; an empty name is allowed; the arrow goes back to where the page was opened from; the month and its colors count strokes, also undone ones.
 
+Checked so far: the build and all older tests pass. One lab test ("goes back and forward with Undo and Redo") ran out of time once while the computer was busy, and passed when run again. The screens were looked at once in Chromium. The month and Finish have no browser test yet.
+
 Step 4, what is left:
 
 1. Browser tests for the new screens in a file of their own, `tests/month.browser.test.ts`, with their own part in `.github/workflows/site.yml` (also in the list of `--exclude`): finish with a name, find it in the month, open it and keep painting; two pages; several on one day; a new page never erases another, also from the lab; phone full while saving the name; buttons large enough, apart, off the fold, the strip and the bar.

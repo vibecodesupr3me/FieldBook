@@ -111,6 +111,7 @@ describe('the painting screen', () => {
     // A tool is kept too. Then no paint is chosen.
     await button(page, 'Lift').click();
     await button(page, 'Home').click();
+    await page.locator('h1').waitFor(); // once the picture for the month is made
     expect(await page.locator('body').innerText()).toMatch(/Version \d+/);
     await page.getByRole('link', { name: 'Open the paint lab' }).click();
     await until(page, 'Your painting is back.');
