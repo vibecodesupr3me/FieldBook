@@ -22,12 +22,13 @@ jobs:
           - { part: bringing back, files: tests/restore.browser.test.ts }
           - { part: undo, files: tests/undo.browser.test.ts }
           - { part: lab, files: tests/lab.browser.test.ts }
+          - { part: painting, files: tests/paint.browser.test.ts }
           # Everything else, so a new test file can never be forgotten.
           - part: other
             files: >-
               --exclude tests/engine.browser.test.ts --exclude tests/copy.browser.test.ts
               --exclude tests/restore.browser.test.ts --exclude tests/undo.browser.test.ts
-              --exclude tests/lab.browser.test.ts
+              --exclude tests/lab.browser.test.ts --exclude tests/paint.browser.test.ts
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

@@ -30,3 +30,24 @@ export async function startBrowser() {
     },
   };
 }
+
+export const picture = (page: Page) => page.evaluate(() => document.querySelector('canvas')!.toDataURL());
+
+export const until = (page: Page, text: string, place = '[role=status]') =>
+  page.waitForFunction(
+    ([where, what]) => document.querySelector(where!)?.textContent?.includes(what!),
+    [place, text],
+    { timeout: 100_000 },
+  );
+
+/** Waits until nothing moves any more, then gives the picture. */
+export async function stillPicture(page: Page) {
+  let last = '';
+  for (const start = Date.now(); Date.now() - start < 100_000; ) {
+    const now = await picture(page);
+    if (now === last) return now;
+    last = now;
+    await page.waitForTimeout(700);
+  }
+  throw new Error('The picture never came to rest.');
+}

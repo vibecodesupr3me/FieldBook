@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TwoFingers } from '../src/ui/twoFingers';
 import { home, onPaper, pagePoint, pinched, type Pair, type View } from '../src/ui/view';
-import { page as sheet } from '../src/ui/lab/drawingSize';
+import { page as sheet } from '../src/ui/drawingSize';
 
 const closed = { width: 466, height: 678 };
 const open = { width: 951, height: 669 };

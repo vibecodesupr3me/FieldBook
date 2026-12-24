@@ -1,7 +1,7 @@
 // The lab as the owner uses it: paint, lose everything, and find the painting back.
 import type { Page } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { startBrowser } from './browser';
+import { picture, startBrowser, stillPicture, until } from './browser';
 
 let browser: Awaited<ReturnType<typeof startBrowser>>;
 
@@ -12,26 +12,6 @@ beforeAll(async () => {
 afterAll(() => browser?.close());
 
 const said = (page: Page) => page.locator('[role=status]').innerText();
-const picture = (page: Page) => page.evaluate(() => document.querySelector('canvas')!.toDataURL());
-const until = (page: Page, text: string, place = '[role=status]') =>
-  page.waitForFunction(
-    ([where, what]) => document.querySelector(where!)?.textContent?.includes(what!),
-    [place, text],
-    { timeout: 100_000 },
-  );
-
-/** Waits until nothing moves any more, then gives the picture. */
-async function stillPicture(page: Page) {
-  let last = '';
-  for (const start = Date.now(); Date.now() - start < 100_000; ) {
-    const now = await picture(page);
-    if (now === last) return now;
-    last = now;
-    await page.waitForTimeout(700);
-  }
-  throw new Error('The picture never came to rest.');
-}
-
 describe('the lab', () => {
   it('brings the painting back after closing and after losing the graphics', async () => {
     const page = await browser.open('engineModule', 'engine/index.ts');

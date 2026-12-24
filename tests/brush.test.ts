@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BrushStroke } from '../src/engine/brush';
 import type { BrushState, PenSample } from '../src/engine/types';
-import { SampleMaker, tiltFrom } from '../src/ui/lab/samples';
+import { SampleMaker, tiltFrom } from '../src/ui/samples';
 
 const tuning = { edge: 0.5, grain: 1, relief: 1, wetShows: 1, tiltWidth: 1, drySpeed: 1000 };
 const brush: BrushState = {

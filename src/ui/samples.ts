@@ -1,7 +1,7 @@
 // Turns Pencil positions into what the engine wants to know. No browser code
 // here, so it can be tested on its own.
-import type { PenSample } from '../../engine';
-import { tiltDegrees } from '../check/penStats';
+import type { PenSample } from '../engine';
+import { tiltDegrees } from './check/penStats';
 
 /** The flattest the Pencil can lie on the Duo, measured in Phase 0. */
 const flattest = 74;

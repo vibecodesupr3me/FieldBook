@@ -1,0 +1,25 @@
+// The icons from design/html.
+const paths = {
+  back: 'M14 4L7 11L14 18',
+  undo: 'M8 4L4 8L8 12M4 8H13A5 5 0 0 1 13 18H9',
+  redo: 'M14 4L18 8L14 12M18 8H9A5 5 0 0 0 9 18H13',
+  eye: 'M2 11C5 6 8 5 11 5S17 6 20 11C17 16 14 17 11 17S5 16 2 11ZM11 9A2 2 0 1 0 11 13A2 2 0 1 0 11 9',
+};
+
+export function Icon({ name }: { name: keyof typeof paths }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width="22"
+      height="22"
+      viewBox="0 0 22 22"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d={paths[name]} />
+    </svg>
+  );
+}

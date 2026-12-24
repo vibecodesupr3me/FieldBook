@@ -127,7 +127,7 @@ Record every stroke with its samples, brush and timing, plus a small picture at 
 - `ways` holds how easily water and paint pass between each pair of cells. Both cells read the same number, so no paint is made or lost. It never lets water run faster than before, which `wetTiles.ts` counts on. It adds three look-ups per wet cell. Versions 18 to 20 painted at 60 frames a second with it.
 - Spatter gets its drops from the stroke's number, so a recorded stroke lands the same way again.
 - Never do more than two steps in a frame. The first round 2 demos ran 16, and the Duo cut off the page's graphics (error 37442, context lost). After that the phone can refuse new graphics to the app. Demos now dry at the normal pace.
-- `/lab` draws no more pixels than the Duo has proven (2.8 million, 60 frames a second in round 1), so the full open screen gets about 2.1 per unit instead of 3. Raise it only after a clean run on the Duo.
+- The app draws no more pixels than the Duo has proven (2.8 million, 60 frames a second in round 1), so the full open screen gets about 2.1 per unit instead of 3. Raise it only after a clean run on the Duo.
 - Call `rest()` when the app goes to the background and `wake()` when it returns. iOS refuses graphics work from the background, and Safari may then refuse new graphics until it is quit. Never ask for a new context while hidden.
 - After `wake()` the engine waits half a second, draws the page once, and goes on only when the chip has finished that. Strokes made meanwhile are painted then. Version 16 went on at once, and one return on the Duo left the chip stuck for a second and lost the graphics. That this prevents it is **not proven**.
 - Never use `flat` values between the shaders. Safari turns WebGL into Metal, and `flat` sends every such draw through extra code that is known to lose the graphics (WebKit bugs 286297 and 289601; MapLibre removed them too). A test checks this.
@@ -165,6 +165,7 @@ Bringing it back (`load`):
 - A stroke that was cut off is ended where it stopped.
 - When the phone cannot read its storage, nothing is written over it. Only the owner can choose new paper then.
 - Lost graphics bring the painting back without asking, at most twice in a minute.
+- A new sheet waits until the one before is stored, also when that one was on another screen (`closing` in `src/ui/useSheet.ts`). With slow storage, going Home and straight back would otherwise open the painting without its last stroke.
 - `tests/restore.browser.test.ts` stops a painting again and again, also halfway through a copy and right after undo, and wants exactly the same picture as without any stop.
 - Undo starts anew then. It reaches back over the strokes that were painted again since the copy, and no further.
 - Paintings from version 22 still open (`upToDate` in `keeper.ts`).
@@ -237,7 +238,7 @@ Passed on the Duo in version 25: painted again from the recording, the picture w
 - Points are rounded to how they are stored *before* they are painted (`storable`). Otherwise the replay would paint a slightly different picture.
 - Each stroke has the time of day it began, for the times on screen 16. Steps count only while something is wet or being painted.
 - **Raise `engineVersion` in `recording.ts` whenever the same strokes would paint another picture than before.** Each stretch of a recording says which version painted it and on which sheet. After such a change, a replay of an older painting no longer matches it exactly.
-- When nothing was painted for six seconds, `/lab` stores a picture of 512 pixels under `replay/pictures/`, with its step. These are the stages of screen 16, and what is left to show if a later engine paints differently.
+- When nothing was painted for six seconds, `src/ui/useSheet.ts` stores a picture of 512 pixels under `replay/pictures/`, with its step. These are the stages of screen 16, and what is left to show if a later engine paints differently.
 - To play it: `pathOf` takes out what was undone, and `load` on an empty sheet paints it, with `watch` to look on.
 - Painting again runs at most two steps in a frame, so twice as fast as it was painted. **For Phase 5:** going straight to a late stage of a long painting would take minutes. It will need whole copies of the page at some stages, or patience.
 - Paintings from before version 25 have no recording, because their first strokes are gone.

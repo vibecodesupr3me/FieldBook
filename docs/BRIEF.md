@@ -93,6 +93,9 @@ The paint should behave like watercolor: it flows, blooms, dries, and layers. Th
 - Same version, started anew three times with wet paint, twice on the closed phone: the painting came back in 1.0 seconds each time (234 pieces), nothing damaged. No graphics were lost.
 - The owner about the feel of the paint in version 26: "Yeah it feels great". That ends Phase 1.
 - Version 27, the ends of strokes: the picture the owner saved after it shows all of them round.
+- Same version, a longer report: painting 63 frames a second, slowest frame 49 ms. Moving the page 60, slowest 18 ms (20 moves). While copying 60, slowest 86 ms, longest copy 7.6 seconds, slowest writing 323 ms. Both are higher than before (3.9 seconds and 61 ms); why is **not known**. A picture of the whole sheet took 2.3 seconds.
+- The painting came back four times in 0.6 to 0.7 seconds, nothing damaged, once with wet paint after 53 minutes away. Two returns from another app, after 21 seconds with wet paint and after 23 minutes with a dry page: the graphics stayed.
+- The usable height went from 869 upright to 587 sideways after a return from another app, so the empty band is still there.
 
 ### What happens when the phone opens or closes
 
