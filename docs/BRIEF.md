@@ -10,7 +10,7 @@ The paint should behave like watercolor: it flows, blooms, dries, and layers. Th
 
 - The thumbnail is optional. After taking colors, the choice is "Thumbnail first" or "Paint now".
 - You can always just paint: no camera, no timer, no setup.
-- A page starts with five paints. A + button adds more, up to nine. At nine, the + disappears.
+- A page starts with five paints. A + button adds more, up to nine. At nine, a swap sign takes the place of the +, because the paint box is also where one is swapped for another.
 - Taking a paint out of the tray never changes paint already on the page.
 - Web app first, iOS later.
 
@@ -96,6 +96,13 @@ The paint should behave like watercolor: it flows, blooms, dries, and layers. Th
 - Same version, a longer report: painting 63 frames a second, slowest frame 49 ms. Moving the page 60, slowest 18 ms (20 moves). While copying 60, slowest 86 ms, longest copy 7.6 seconds, slowest writing 323 ms. Both are higher than before (3.9 seconds and 61 ms); why is **not known**. A picture of the whole sheet took 2.3 seconds.
 - The painting came back four times in 0.6 to 0.7 seconds, nothing damaged, once with wet paint after 53 minutes away. Two returns from another app, after 21 seconds with wet paint and after 23 minutes with a dry page: the graphics stayed.
 - The usable height went from 869 upright to 587 sideways after a return from another app, so the empty band is still there.
+
+### Measured on the Duo in Phase 2
+
+- Version 28, the painting screen, closed, open and upright: painting 60 frames a second, slowest frame 42 ms (240 frames). Moving the page 60, slowest 18 ms. While copying 59, slowest 42 ms, longest copy 5.5 seconds, slowest writing 86 ms. The whole page wet was not measured in this version.
+- Folding and turning with wet paint kept everything. The painting came back each time it was opened again (0.3 to 2.1 seconds, nothing damaged), also after a full close with wet paint. Six returns from another app with wet paint, after 2 to 41 seconds: the graphics stayed each time.
+- A new clue about the empty band: turning from upright to sideways, the page was first 951 x 587 and one second later 951 x 669. So the phone passes through the short height on a turn, and after some returns from another app it stays there (it did in the same test). The closed page was once 596 tall instead of 678, also 82 less, just as the app went to the background.
+- The owner on version 28: everything in the list of things to try worked. The eye should become very see-through instead of disappearing, so it can be tapped again with the Pencil or a finger. Version 29 does that.
 
 ### What happens when the phone opens or closes
 

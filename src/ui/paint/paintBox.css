@@ -1,0 +1,302 @@
+:root:has(main.box) {
+  background: var(--background);
+}
+
+/* The closed phone: yours on top, the box below. Sizes are from design/phase-2. */
+.box {
+  position: fixed;
+  inset: 0;
+  padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+    max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  overflow: hidden auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--background);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.box button {
+  border: 0;
+  font: inherit;
+  color: inherit;
+}
+
+.box .pill.main {
+  flex: none;
+  font-size: 17px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.box img {
+  display: block;
+}
+
+.box-yours {
+  display: grid;
+  grid-template-columns: 48px 1fr;
+  align-items: center;
+  gap: 10px 12px;
+}
+
+.box-back {
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 24px;
+  display: grid;
+  place-items: center;
+  background: #fff;
+}
+
+.box .hand {
+  justify-self: start;
+  font-size: 34px;
+}
+
+.box-places,
+.box-yours p {
+  grid-column: 1 / -1;
+}
+
+.box-places {
+  padding: 8px;
+  border-radius: 22px;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  grid-auto-rows: 50px;
+  place-items: center;
+  gap: 4px 0;
+  background: #fff;
+}
+
+.box-places button {
+  width: 50px;
+  height: 50px;
+  padding: 0;
+  background: none;
+}
+
+.box-places img {
+  width: 100%;
+}
+
+/* The names are below, in the box. */
+.box-places button span {
+  display: none;
+}
+
+.box-empty {
+  width: 46px;
+  height: 46px;
+  border: 2px dashed #a9aab4;
+  border-radius: 50%;
+}
+
+.box-count {
+  white-space: nowrap;
+}
+
+.box-all {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.box h2 {
+  display: none;
+}
+
+.box-paints {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  grid-auto-rows: minmax(84px, 1fr);
+  gap: 2px 6px;
+}
+
+.box-paints button {
+  position: relative;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  background: none;
+}
+
+.box-paints img {
+  width: 62px;
+}
+
+.box-paints button[aria-pressed='false']:disabled {
+  opacity: 0.4;
+}
+
+.box-tick {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: var(--ink);
+}
+
+/* The open phone: yours on one side of the fold, the box on the other. The halves go to the
+   edges of the screen, so the line between them is where the fold is. */
+@media (min-width: 560px) {
+  .box {
+    padding: 0;
+    display: grid;
+    gap: 0;
+  }
+
+  .box-yours {
+    position: relative;
+    align-content: start;
+    gap: 18px 14px;
+  }
+
+  .box-count {
+    position: absolute;
+    font-size: 20px;
+  }
+
+  .box-places {
+    padding: 0;
+    border-radius: 0;
+    grid-template-columns: repeat(3, 1fr);
+    grid-auto-rows: 122px;
+    place-items: stretch;
+    gap: 10px;
+    background: none;
+  }
+
+  .box-places button,
+  .box-empty {
+    width: auto;
+    height: auto;
+    border-radius: 18px;
+  }
+
+  .box-places button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    background: #fff;
+  }
+
+  .box-places img {
+    width: 72px;
+  }
+
+  .box-places button span {
+    display: block;
+  }
+
+  .box-yours p {
+    font-size: 17px;
+  }
+
+  .box-all {
+    gap: 14px;
+    background: var(--paper);
+  }
+
+  .box h2 {
+    height: 48px;
+    display: flex;
+    align-items: center;
+    font-size: 22px;
+  }
+
+  .box-paints {
+    max-height: 450px;
+    gap: 4px 6px;
+  }
+
+  .box-paints img {
+    width: 80px;
+  }
+
+  .box .pill.main {
+    margin-top: auto;
+  }
+}
+
+@media (min-width: 560px) and (orientation: landscape) {
+  .box {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .box-yours {
+    padding: 20px 24px;
+    padding-left: max(24px, env(safe-area-inset-left));
+  }
+
+  .box-count {
+    top: 30px;
+    right: 24px;
+  }
+
+  .box-all {
+    padding: 20px max(24px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) 24px;
+    box-shadow: -1px 0 #c9cdd1;
+  }
+}
+
+/* The height that the phone sometimes leaves after a visit to another app. */
+@media (min-width: 560px) and (orientation: landscape) and (max-height: 620px) {
+  .box-places {
+    grid-auto-rows: 110px;
+  }
+}
+
+/* Upright, iOS keeps a strip at the top. So the fold is measured from the bottom. */
+@media (min-width: 560px) and (orientation: portrait) {
+  .box {
+    grid-template-rows: 1fr 475px;
+  }
+
+  .box-yours {
+    padding: 14px 24px;
+    gap: 10px 14px;
+  }
+
+  .box-count {
+    top: 25px;
+    right: 24px;
+  }
+
+  .box-places {
+    grid-auto-rows: 84px;
+    gap: 8px;
+  }
+
+  .box-places button {
+    flex-direction: row;
+    gap: 6px;
+  }
+
+  .box-places img {
+    width: 64px;
+  }
+
+  .box-all {
+    padding: 14px 24px max(20px, env(safe-area-inset-bottom));
+    gap: 8px;
+    box-shadow: 0 -1px #c9cdd1;
+  }
+}

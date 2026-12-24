@@ -12,11 +12,14 @@ beforeAll(async () => {
 afterAll(() => browser?.close());
 
 const closed = { width: 466, height: 678 };
+const closedShort = { width: 466, height: 596 };
 const open = { width: 951, height: 669 };
 const short = { width: 951, height: 587 };
 const upright = { width: 669, height: 869 };
 
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+/** On the screen that is in front: below the paint box, the painting stays open. */
+const button = (page: Page, name: string) =>
+  page.locator('main:not([inert])').getByRole('button', { name, exact: true });
 const pressed = async (page: Page, name: string) => (await button(page, name).getAttribute('aria-pressed')) === 'true';
 /** The buttons work before the paper does. */
 const ready = (page: Page) =>
@@ -173,73 +176,116 @@ describe('the painting screen', () => {
   it('keeps every button large enough, apart, and off the fold, the clock strip and the bar', async () => {
     const { page } = await start(closed);
     const phone = await page.context().newCDPSession(page);
-    for (const size of [closed, open, short, upright]) {
+    /** What can be tapped or read on the screen that is in front, and which rules it breaks. */
+    const wrong = async (size: typeof closed, count: number) => {
       const right = size === upright ? 0 : 84;
       await page.setViewportSize(size);
       await phone.send('Emulation.setSafeAreaInsetsOverride', { insets: { right, bottom: 34 } });
       await page.waitForTimeout(300);
       const boxes = await page.evaluate(() =>
-        [...document.querySelectorAll('button')].map((button) => {
-          const { left, top, right, bottom } = button.getBoundingClientRect();
-          return { name: button.getAttribute('aria-label') ?? button.textContent!, left, top, right, bottom };
-        }),
+        [...document.querySelectorAll('main:not([inert]) :is(button, p, h1, h2, b)')]
+          .filter((each) => each.getClientRects().length > 0)
+          .map((each) => {
+            const { left, top, right, bottom } = each.getBoundingClientRect();
+            const name = each.getAttribute('aria-label') ?? each.textContent!;
+            return { name, button: each.tagName === 'BUTTON', left, top, right, bottom };
+          }),
       );
-      expect(boxes.length).toBe(size === closed ? 12 : 13);
-      const wrong: string[] = [];
+      expect(boxes.filter(({ button }) => button).length, `${size.width} x ${size.height}`).toBe(count);
+      const found: string[] = [];
       for (const [i, a] of boxes.entries()) {
-        if (a.right - a.left < 44 || a.bottom - a.top < 44) wrong.push(`${a.name} is small`);
-        if (a.left < 0 || a.top < 0 || a.right > size.width - right || a.bottom > size.height - 34) wrong.push(`${a.name} is too far out`);
-        const [from, to, fold] = size === upright ? [a.top, a.bottom, 393] : [a.left, a.right, 475.5];
-        if (size !== closed && from < fold && to > fold) wrong.push(`${a.name} is on the fold`);
+        if (a.button && (a.right - a.left < 44 || a.bottom - a.top < 44)) found.push(`${a.name} is small`);
+        if (a.left < 0 || a.top < 0 || a.right > size.width - right || a.bottom > size.height - 34) found.push(`${a.name} is too far out`);
+        // Upright, the strip at the top is not part of the page, so the fold is counted from the bottom.
+        const [from, to, fold] = size === upright ? [a.top, a.bottom, size.height - 475.5] : [a.left, a.right, 475.5];
+        if (size !== closed && size !== closedShort && from < fold && to > fold) found.push(`${a.name} is on the fold`);
         for (const b of boxes.slice(i + 1)) {
-          if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) wrong.push(`${a.name} is over ${b.name}`);
+          if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) found.push(`${a.name} is over ${b.name}`);
         }
       }
-      expect(wrong, `${size.width} x ${size.height}`).toEqual([]);
-    }
+      return found.map((what) => `${size.width} x ${size.height}: ${what}`);
+    };
+    const sizes = [closed, closedShort, open, short, upright];
+    const wide = (size: typeof closed) => (size.width > 560 ? 1 : 0); // Wet map
+    const found: string[] = [];
+    for (const size of sizes) found.push(...(await wrong(size, 13 + wide(size))));
+    await button(page, 'Add a paint').click();
+    for (const size of sizes) found.push(...(await wrong(size, 5 + 12 + 2)));
+    for (const name of ['Rose', 'Ochre', 'Umber', 'Grey']) await button(page, name).click();
+    for (const size of sizes) found.push(...(await wrong(size, 9 + 12 + 2)));
+    await button(page, 'Done').click();
+    for (const size of sizes) found.push(...(await wrong(size, 17 + wide(size))));
+    expect(found).toEqual([]);
     await page.close();
   });
 
-  it('hides the tools, brings them back with a tap of a finger, and still paints meanwhile', async () => {
+  it('leaves only a faint eye on the paper, which brings the tools back', async () => {
     const { page } = await start(closed);
     await button(page, 'Teal').click();
-    const touch = await page.context().newCDPSession(page);
-    const finger = async (points: [number, number][]) => {
-      const at = ([x, y]: [number, number]) => [{ id: 1, x, y }];
-      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(points[0]!) });
-      for (const point of points.slice(1)) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(point) });
-      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    };
-    const eye = button(page, 'Hide the tools');
-    await eye.click();
-    await until(page, 'Tap with a finger');
-    expect(await page.locator('button').count()).toBe(0);
-    await finger([[250, 300]]);
-    await eye.waitFor();
-    await page.waitForTimeout(700);
-    expect([await button(page, 'Undo').isEnabled(), (await paint(page)).teal]).toEqual([false, 0]);
-
-    // A finger that moves paints, and the tools stay away.
-    await eye.click();
-    await finger([[150, 300], [200, 300], [250, 305], [300, 310]]);
+    await button(page, 'Hide the tools').click();
+    const eye = button(page, 'Show the tools');
+    expect(await eye.evaluate((each) => Number(getComputedStyle(each).opacity))).toBeLessThan(0.4);
+    const before = (await eye.boundingBox())!;
+    expect(await page.getByRole('button').count()).toBe(1);
+    // Paint goes where the tools were: over the paints, Undo and Brush.
+    await stroke(page, 300, 40);
+    await stroke(page, 30, before.x + 48 + 8 + 24);
+    await stroke(page, 610, 150);
     await painted(page, 'teal');
-    expect(await eye.count()).toBe(0);
-    // The Pencil always paints, also when it only taps. From then on a finger only taps.
-    await page.evaluate(() => {
-      const canvas = document.querySelector('canvas')!;
-      canvas.setPointerCapture = () => {}; // refuses pointers that are not real
-      for (const type of ['down', 'up']) {
-        canvas.dispatchEvent(new PointerEvent(`pointer${type}`, { pointerType: 'pen', pointerId: 9, clientX: 200, clientY: 450 }));
-      }
-    });
-    await page.waitForTimeout(500);
-    expect(await eye.count()).toBe(0);
-    await finger([[250, 300]]);
-    await eye.waitFor();
+    expect(await eye.boundingBox()).toEqual(before);
+    await eye.click();
     await undoable(page);
-    for (let strokes = 0; strokes < 2; strokes += 1) await button(page, 'Undo').click();
+    for (let strokes = 0; strokes < 3; strokes += 1) await button(page, 'Undo').click();
+    expect(await button(page, 'Undo').isEnabled()).toBe(false); // the eye itself left no paint
+    expect(await pressed(page, 'Teal')).toBe(true);
+    await page.close();
+  });
+
+  it('changes the paints without losing the painting, and keeps them', async () => {
+    const { page, errors, address } = await start(closed);
+    const names = () =>
+      page.locator('.paint-tray button').evaluateAll((all) => all.map((each) => each.getAttribute('aria-label')).join(' '));
+    expect(await names()).toBe('Violet Coral Yellow Indigo Teal Add a paint');
+    await button(page, 'Coral').click();
+    await stroke(page, 200);
+    await undoable(page);
+    const canvas = await page.evaluateHandle(() => document.querySelector('canvas'));
+
+    await button(page, 'Add a paint').click();
+    await until(page, 'Tap a paint to add it.', '.box [role=status]');
+    expect(await page.locator('.box-count').innerText()).toBe('5 of 9');
+    await button(page, 'Rose').click();
+    await button(page, 'Take out Violet').click();
+    await button(page, 'Yellow').click(); // the other way to take one out
+    await page.setViewportSize(open); // opened while choosing
+    expect(await page.locator('.box-count').innerText()).toBe('4 of 9');
+    await button(page, 'Done').click();
+    expect(await names()).toBe('Coral Indigo Teal Rose Add a paint');
+    expect(await pressed(page, 'Coral')).toBe(true);
+    expect(await button(page, 'Undo').isEnabled()).toBe(true);
+    expect(await page.evaluate((old) => document.querySelector('canvas') === old, canvas)).toBe(true);
+    await painted(page, 'coral');
+
+    // Nine is the limit, and the box can still be opened to swap one.
+    await button(page, 'Add a paint').click();
+    for (const name of ['Grey', 'Umber', 'Ochre', 'Green', 'Viridian']) await button(page, name).click();
+    await until(page, 'Nine is the limit.', '.box [role=status]');
+    expect([await button(page, 'Violet').isEnabled(), await button(page, 'Rose').isEnabled()]).toEqual([false, true]);
+    await button(page, 'Back to the painting').click();
+    await button(page, 'Swap a paint').click();
+    await button(page, 'Take out Coral').click(); // the chosen one, so its neighbor is chosen
+    await button(page, 'Violet').click();
+    await button(page, 'Done').click();
+    const nine = 'Indigo Teal Rose Grey Umber Ochre Green Viridian Violet Swap a paint';
+    expect(await names()).toBe(nine);
+    expect(await pressed(page, 'Indigo')).toBe(true);
+
     await page.waitForTimeout(700);
-    expect(await button(page, 'Undo').isEnabled()).toBe(false);
+    await page.goto('about:blank');
+    await page.goto(address);
+    await until(page, 'Your painting is back.');
+    expect([await names(), await pressed(page, 'Indigo')]).toEqual([nine, true]);
+    expect(errors).toEqual([]);
     await page.close();
   });
 

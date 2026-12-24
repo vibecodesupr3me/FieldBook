@@ -33,9 +33,6 @@ interface SheetUser {
   say(message: string | null, waiting?: boolean): void;
   /** The sheet is opened anew, whatever was going on. */
   onRestart?(): void;
-  /** While this is true, a short tap with one finger is not paint. It goes to `onTap`. */
-  awaitsTap?(): boolean;
-  onTap?(): void;
 }
 
 /** Waits before asking the phone for graphics memory again, in milliseconds. */
@@ -318,8 +315,6 @@ export function useSheet(options: SheetUser) {
           brush: () => user.current.brush(),
           view: () => viewRef.current,
           onView: (view) => sheet.kind !== 'test' && show(engine, view),
-          awaitsTap: () => user.current.awaitsTap?.() ?? false,
-          onTap: () => user.current.onTap?.(),
           onPainting: (now) => {
             painting = now;
             if (now) {

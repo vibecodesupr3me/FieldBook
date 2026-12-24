@@ -52,6 +52,16 @@
   opacity: 0.4;
 }
 
+/* Only the paper. The eye stays where it was, so it can be found again. */
+.paint.bare > :not(canvas, .paint-top, .paint-message, .paint-problem),
+.paint.bare .paint-top > :not(.paint-eye) {
+  visibility: hidden;
+}
+
+.paint.bare .paint-eye {
+  opacity: 0.25;
+}
+
 /* At the head of the tray, which leaves room for it. */
 .paint-back {
   top: calc(var(--top) + 8px);
@@ -75,10 +85,26 @@
 
 .paint-dab {
   flex: none;
-  width: 52px;
-  height: 52px;
+  width: var(--dab, 52px);
+  height: var(--dab, 52px);
   padding: 0;
   border-radius: 50%;
+  background: none;
+}
+
+.paint-tray.many {
+  --dab: 48px;
+}
+
+.paint .paint-more {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 2px dashed;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
   background: none;
 }
 
@@ -97,6 +123,11 @@
   right: var(--right);
   display: flex;
   gap: 8px;
+  pointer-events: none; /* not between the buttons, and not where they are hidden */
+}
+
+.paint-top > * {
+  pointer-events: auto;
 }
 
 .paint-tools {
@@ -164,6 +195,17 @@
   .paint-tools {
     right: auto;
     width: 288px;
+  }
+}
+
+@media (min-width: 560px) and (orientation: landscape) and (max-height: 620px) {
+  .paint-tray.many {
+    --dab: 44px;
+  }
+
+  .paint-tray.many .paint-more {
+    width: 44px;
+    height: 44px;
   }
 }
 
