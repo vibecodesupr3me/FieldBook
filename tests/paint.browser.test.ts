@@ -1,7 +1,10 @@
 // The painting screen as the owner uses it: paint, fold, leave, and find everything as it was.
 import type { Page } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { startBrowser, until } from './browser';
+import {
+  brokenRules, button, closed, open, paint, painted, paperReady, screens, setScreen, short, startBrowser, stroke,
+  undoable, until, upright,
+} from './browser';
 
 let browser: Awaited<ReturnType<typeof startBrowser>>;
 
@@ -11,21 +14,7 @@ beforeAll(async () => {
 
 afterAll(() => browser?.close());
 
-const closed = { width: 466, height: 678 };
-const closedShort = { width: 466, height: 596 };
-const open = { width: 951, height: 669 };
-const short = { width: 951, height: 587 };
-const upright = { width: 669, height: 869 };
-
-/** On the screen that is in front: below the paint box, the painting stays open. */
-const button = (page: Page, name: string) =>
-  page.locator('main:not([inert])').getByRole('button', { name, exact: true });
 const pressed = async (page: Page, name: string) => (await button(page, name).getAttribute('aria-pressed')) === 'true';
-/** The buttons work before the paper does. */
-const ready = (page: Page) =>
-  page.waitForFunction(() => document.querySelector('canvas')?.width !== 300, undefined, { timeout: 60_000 });
-const undoable = (page: Page) =>
-  page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('[aria-label=Undo]')!.disabled, undefined, { timeout: 60_000 });
 
 async function start(size: typeof closed) {
   const page = await browser.open('engineModule', 'engine/index.ts');
@@ -33,47 +22,9 @@ async function start(size: typeof closed) {
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.setViewportSize(size);
   await button(page, 'Just paint').click();
-  await ready(page);
-  await page.waitForTimeout(700);
+  await paperReady(page);
   return { page, errors, address: page.url() };
 }
-
-async function stroke(page: Page, y: number, x = 130) {
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x + 170, y + 20, { steps: 6 });
-  await page.mouse.up();
-}
-
-/** How many units of the canvas have paint, by its color, and where. */
-const paint = (page: Page) =>
-  page.evaluate(() => {
-    const from = document.querySelector('canvas')!;
-    const small = document.createElement('canvas');
-    [small.width, small.height] = [from.clientWidth, from.clientHeight];
-    const context = small.getContext('2d')!;
-    context.drawImage(from, 0, 0, small.width, small.height);
-    const { data } = context.getImageData(0, 0, small.width, small.height);
-    const found = { teal: 0, coral: 0, map: 0, y: 0 };
-    let all = 0;
-    for (let i = 0; i < data.length; i += 4) {
-      const [red, green, blue] = [data[i]!, data[i + 1]!, data[i + 2]!];
-      if (blue - red > 130 && green < 130) found.map += 1;
-      else if (blue - red > 40) found.teal += 1;
-      else if (red - blue > 40) found.coral += 1;
-      else continue;
-      all += 1;
-      found.y += Math.floor(i / 4 / small.width);
-    }
-    return { ...found, y: all && found.y / all };
-  });
-const painted = async (page: Page, color: 'teal' | 'coral' | 'map') => {
-  for (const start = Date.now(); Date.now() - start < 60_000; await page.waitForTimeout(300)) {
-    const now = await paint(page);
-    if (now[color] > 1000) return now;
-  }
-  throw new Error(`No ${color} on the paper: ${JSON.stringify(await paint(page))}`);
-};
 
 describe('the painting screen', () => {
   it('keeps wet paint and the chosen paint when it is closed, left for Home, or opened in the lab', async () => {
@@ -176,46 +127,23 @@ describe('the painting screen', () => {
 
   it('keeps every button large enough, apart, and off the fold, the clock strip and the bar', async () => {
     const { page } = await start(closed);
-    const phone = await page.context().newCDPSession(page);
-    /** What can be tapped or read on the screen that is in front, and which rules it breaks. */
-    const wrong = async (size: typeof closed, count: number) => {
-      const right = size === upright ? 0 : 84;
-      await page.setViewportSize(size);
-      await phone.send('Emulation.setSafeAreaInsetsOverride', { insets: { right, bottom: 34 } });
-      await page.waitForTimeout(300);
-      const boxes = await page.evaluate(() =>
-        [...document.querySelectorAll('main:not([inert]) :is(button, p, h1, h2, b)')]
-          .filter((each) => each.getClientRects().length > 0)
-          .map((each) => {
-            const { left, top, right, bottom } = each.getBoundingClientRect();
-            const name = each.getAttribute('aria-label') ?? each.textContent!;
-            return { name, button: each.tagName === 'BUTTON', left, top, right, bottom };
-          }),
-      );
-      expect(boxes.filter(({ button }) => button).length, `${size.width} x ${size.height}`).toBe(count);
-      const found: string[] = [];
-      for (const [i, a] of boxes.entries()) {
-        if (a.button && (a.right - a.left < 44 || a.bottom - a.top < 44)) found.push(`${a.name} is small`);
-        if (a.left < 0 || a.top < 0 || a.right > size.width - right || a.bottom > size.height - 34) found.push(`${a.name} is too far out`);
-        // Upright, the strip at the top is not part of the page, so the fold is counted from the bottom.
-        const [from, to, fold] = size === upright ? [a.top, a.bottom, size.height - 475.5] : [a.left, a.right, 475.5];
-        if (size !== closed && size !== closedShort && from < fold && to > fold) found.push(`${a.name} is on the fold`);
-        for (const b of boxes.slice(i + 1)) {
-          if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) found.push(`${a.name} is over ${b.name}`);
-        }
-      }
-      return found.map((what) => `${size.width} x ${size.height}: ${what}`);
-    };
-    const sizes = [closed, closedShort, open, short, upright];
-    const wide = (size: typeof closed) => (size.width > 560 ? 1 : 0); // Wet map
     const found: string[] = [];
-    for (const size of sizes) found.push(...(await wrong(size, 14 + wide(size))));
+    const look = async (count: (size: typeof closed) => number) => {
+      for (const size of screens) {
+        await setScreen(page, size);
+        const { buttons, found: more } = await brokenRules(page, size);
+        expect(buttons, `${size.width} x ${size.height}`).toBe(count(size));
+        found.push(...more);
+      }
+    };
+    const wide = (size: typeof closed) => (size.width > 560 ? 1 : 0); // Wet map
+    await look((size) => 14 + wide(size));
     await button(page, 'Add a paint').click();
-    for (const size of sizes) found.push(...(await wrong(size, 5 + 12 + 2)));
+    await look(() => 5 + 12 + 2);
     for (const name of ['Rose', 'Ochre', 'Umber', 'Grey']) await button(page, name).click();
-    for (const size of sizes) found.push(...(await wrong(size, 9 + 12 + 2)));
+    await look(() => 9 + 12 + 2);
     await button(page, 'Done').click();
-    for (const size of sizes) found.push(...(await wrong(size, 18 + wide(size))));
+    await look((size) => 18 + wide(size));
     expect(found).toEqual([]);
     await page.close();
   });

@@ -29,6 +29,9 @@ Not drawn yet: where the taped picture and the backup file go. Show those before
 
 - With nine paints, a swap sign takes the place of the +. Without it, the box could not be opened any more to swap one.
 - 08 on the open phone held upright has no picture: your paints above the fold, the box below it.
+- 15 on the open phone held upright has no picture either. The first try (version 30) had the title, the colors and New page above the fold, and the owner found that too much. From version 31 it is laid out as on the closed phone: the title, the pages right below it, and the colors after the last page. New page is beside the title. The space between two rows always lies on the fold: the first row is placed for that, and scrolling comes to rest only in steps of one row.
+- Finish on the open phone held upright has no picture: the same card, 420 wide, in the middle at the top, above the fold. The card with the pages of one day lies below the fold there.
+- A month of another year shows its year, small, behind the name.
 
 ## Making them again
 
