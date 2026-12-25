@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { monthOf, newId, squareFor, startOf } from '../src/ui/pages';
+import { inWords, monthOf, newId, squareFor, startOf, weekOf } from '../src/ui/pages';
 
 const sheet = { width: 951, height: 934 };
 
@@ -25,5 +25,21 @@ describe('what the month shows of a page', () => {
     expect(startOf(newId(newYear))).toBe(newYear);
     expect(monthOf(newYear) - monthOf(newYear - 1)).toBe(1);
     expect(monthOf(newYear)).toBe(2026 * 12);
+  });
+
+  it('has weeks from Monday to Sunday, also at the turn of a year', () => {
+    const days = (...date: [number, number, number, number]) => weekOf(new Date(...date).getTime()).map((day) => day.toDateString());
+    const [monday, sunday] = [days(2026, 11, 28, 0), days(2027, 0, 3, 23)];
+    expect(monday).toEqual(sunday);
+    expect([monday.length, monday[0], monday[3], monday[4], monday[6]]).toEqual([
+      7, 'Mon Dec 28 2026', 'Thu Dec 31 2026', 'Fri Jan 01 2027', 'Sun Jan 03 2027',
+    ]);
+  });
+
+  it('says what there is of a day', () => {
+    const page = (name: string) => ({ id: 'a', started: 1, name, used: {} });
+    expect(inWords('3 May', [page('Pear')])).toBe('3 May, Pear');
+    expect(inWords('3 May', [page('')])).toBe('3 May, no name');
+    expect(inWords('3 May', [page('Pear'), page('')])).toBe('3 May, 2 pages');
   });
 });

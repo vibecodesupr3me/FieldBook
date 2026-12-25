@@ -19,7 +19,7 @@ import {
 } from '../engine';
 import type { Platform } from '../platform';
 import {
-  aboutName, deskName, looseName, looseRoot, newId, noteName, PageWatcher, pictureName, startOf, toStore,
+  aboutName, deskName, largeName, looseName, looseRoot, newId, noteName, PageWatcher, pictureName, startOf, toStore,
   type About, type StoredPicture,
 } from './pages';
 
@@ -180,7 +180,7 @@ export async function allStored(files: Files): Promise<void> {
 /** The names of everything that is stored of these pages. */
 async function namesOf(files: Files, ids: readonly string[]): Promise<string[]> {
   const parts = await Promise.all(ids.map((id) => files.names(folder(id))));
-  return [...parts.flat(), ...ids.flatMap((id) => [noteName(id), aboutName(id), pictureName(id), looseName(id)])];
+  return [...parts.flat(), ...ids.flatMap((id) => [noteName(id), aboutName(id), pictureName(id), largeName(id), looseName(id)])];
 }
 
 /**
@@ -416,10 +416,17 @@ export class Keeper implements CopyReceiver {
     return this.store([]);
   }
 
-  /** For the month. */
+  /** For the month. The large one shows the page as it was before, so it goes. */
   async keepPicture(picture: Picture) {
     const stored = await toStore(picture);
-    if (!this.closed) await this.store([[pictureName(this.latest!.id), stored]]);
+    const { id } = this.latest!;
+    if (!this.closed) await this.store([[pictureName(id), stored], [largeName(id), null]]);
+  }
+
+  /** For Home. */
+  async keepLarge(picture: Picture) {
+    const stored = await toStore(picture);
+    if (!this.closed) await this.store([[largeName(this.latest!.id), stored]]);
   }
 
   /** Goes on with a painting that was opened, on this sheet. It can be larger than it was. */

@@ -64,11 +64,11 @@ describe('the painting screen', () => {
     await button(page, 'Home').click();
     await page.locator('h1').waitFor(); // once the picture for the month is made
     expect(await page.locator('body').innerText()).toMatch(/Version \d+/);
-    await page.getByRole('link', { name: 'Open the paint lab' }).click();
+    await page.getByRole('link', { name: 'Paint lab' }).click();
     await until(page, 'Your painting is back.');
     await painted(page, 'coral');
     const diary = await page.evaluate(() => localStorage.getItem('field-book.lab-log'));
-    expect(diary).toMatch(/painting screen left; painting \d+ frames/);
+    expect(diary).toMatch(/painting screen left after \d+ ms; painting \d+ frames/);
     await page.goto(address);
     expect(await page.locator('h1').innerText()).toBe('Field Book'); // Home was the last screen
     await button(page, 'Keep painting').click();

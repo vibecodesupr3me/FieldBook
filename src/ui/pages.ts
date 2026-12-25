@@ -16,6 +16,8 @@ const root = 'page/';
 export const noteName = (id: string) => `${root}${id}/note`;
 export const aboutName = (id: string) => `${root}${id}/about`;
 export const pictureName = (id: string) => `${root}${id}/picture`;
+/** For Home. Missing when only the small one is up to date. */
+export const largeName = (id: string) => `${root}${id}/large`;
 export const looseRoot = 'loose/';
 export const looseName = (id: string) => `${looseRoot}${id}`;
 
@@ -70,9 +72,11 @@ export async function listPages(files: Files): Promise<PageCard[]> {
   return pages.sort((a, b) => b.started - a.started);
 }
 
-/** Null when there is none yet. */
-export async function readPicture(files: Files, id: string): Promise<Blob | null> {
-  const picture = (await files.read(pictureName(id))) as StoredPicture | undefined;
+/** Null when there is none yet. `large` gives the small one when there is no other. */
+export async function readPicture(files: Files, id: string, large = false): Promise<Blob | null> {
+  const picture = ((large && (await files.read(largeName(id)))) || (await files.read(pictureName(id)))) as
+    | StoredPicture
+    | undefined;
   return picture ? new Blob([picture.bytes], { type: picture.type }) : null;
 }
 
@@ -82,6 +86,19 @@ export const putOnDesk = (files: Files, id: string) => files.write(new Map([[des
 /** The page on the desk, or null when none was ever started. Wait for `allStored` before. */
 export const onDesk = async (files: Files): Promise<string | null> =>
   ((await files.read(deskName)) as { id: string } | undefined)?.id ?? null;
+
+export const notOpened = 'The phone could not open this page. It may be full. Nothing was deleted.';
+
+/** A day with its pages, for who cannot see the pictures. */
+export const inWords = (day: string, pages: readonly PageCard[]) =>
+  `${day}, ${pages.length > 1 ? `${pages.length} pages` : pages[0]!.name || 'no name'}`;
+
+/** The days of the week of this moment, from Monday on. */
+export function weekOf(now: number): Date[] {
+  const day = new Date(now);
+  const monday = day.getDate() - ((day.getDay() + 6) % 7);
+  return Array.from({ length: 7 }, (_, i) => new Date(day.getFullYear(), day.getMonth(), monday + i));
+}
 
 /** Months counted through all years, so the next one is always one more. */
 export const monthOf = (time: number) => {

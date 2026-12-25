@@ -47,6 +47,8 @@ const stagePause = 6000;
 const stageSize = 512;
 /** The same for the picture in the month. It is as sharp there as the screen of the Duo. */
 const tileSize = 384;
+/** And for the large one on Home: four of the squares that the engine makes a picture from. */
+const largeSize = 1024;
 /** After losing the graphics this often in a minute, the person decides what happens. */
 const mostRecoveries = 2;
 
@@ -142,11 +144,16 @@ export function useSheet(options: SheetUser, first: 'last' | 'new' = 'last') {
     changed.current = performance.now();
   };
 
-  /** Makes the picture for the month anew. Resolves when it is stored. */
-  const keepPicture = async () => {
+  /**
+   * Makes the picture for the month anew, and the one for Home when the person leaves. Not that
+   * one at a pause, because strokes wait while a picture is made. Resolves when it is stored.
+   */
+  const keepPicture = async (leaving = false) => {
     const [engine, keeper] = [engineRef.current, keeperRef.current];
     if (!engine || !keeper || keeper.loose) return;
-    await keeper.keepPicture(await engine.exportImage({ longEdge: tileSize, area: squareFor(keeper.about.box, page) }));
+    const area = squareFor(keeper.about.box, page);
+    await keeper.keepPicture(await engine.exportImage({ longEdge: tileSize, area }));
+    if (leaving) await keeper.keepLarge(await engine.exportImage({ longEdge: largeSize, area }));
   };
 
   /**
@@ -388,7 +395,7 @@ export function useSheet(options: SheetUser, first: 'last' | 'new' = 'last') {
         changed.current = 0;
         engine.exportImage({ longEdge: stageSize })
           .then((stage) => keeper.keepStage(stage))
-          .then(keepPicture)
+          .then(() => keepPicture())
           .catch((error: unknown) => log.add(`no picture of the pause: ${String(error)}`));
       }
     }, 500);
