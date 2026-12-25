@@ -1,8 +1,9 @@
 // The pages in the phone's storage, as the month and Home need them. The painting itself is
 // kept by `Keeper` in keeper.ts, under names of its own.
 //
-// Nothing here ever takes a page away. Only `Keeper` does, and only one that is marked as loose:
-// a sheet without a single stroke, or a demo from the lab.
+// Nothing here ever takes a page away. That happens in two places in keeper.ts: `throwAway`, for the
+// pages the person chose in the month, and `Keeper`, for one that is marked as loose: a sheet
+// without a single stroke, or a demo from the lab.
 import type { Action, BrushState, PenSample, Picture } from '../engine';
 import type { Platform, Size } from '../platform';
 

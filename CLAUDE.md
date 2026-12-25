@@ -46,7 +46,7 @@ Update this section and the current phase at the end of every phase.
 1. Pictures only: the missing layouts, plus 06 and 07 with the buttons moved. Done, approved (`design/phase-2/README.md`).
 2. Painting, closed and open (06 and 07), saved automatically. Done, passed on the Duo in version 28. Finish is left out until step 4, because no button may do nothing. The painting is the same one as in the lab.
 3. The paint box (08). Done, passed on the Duo in version 29, with the faint eye. It lies over the painting, which stays open below. Upright is a new layout without a picture.
-4. Many pages, Finish with a name, and the month (15). Version 30 passed on the Duo ("everything worked great"), merged and published. The owner found that the top of the month took too much room upright. Version 31 changes that, on the branch `claude/gallant-lamport-qs000d`: **ready to merge, not confirmed on the Duo yet**.
+4. Many pages, Finish with a name, and the month (15). Done, passed on the Duo in version 31 ("Everything worked from the test"), merged and published. One thing was added after that: throwing pages away, layout A (`away-a-*` in `design/phase-2/`), which the owner chose. Built in version 32, on the branch `claude/gallant-lamport-qs000d`: **not confirmed on the Duo yet**.
 5. Home (01), with a small way to open the lab, which the owner needs for reports.
 6. The taped picture, and a backup file to export and import.
 
@@ -54,13 +54,13 @@ Then the owner uses it for a week.
 
 Step 4, what is built:
 
-- Storage: every painting is a page and stays (`src/ui/pages.ts`, `src/ui/keeper.ts`, "Many pages" in `docs/ENGINE.md`). Only a loose sheet is ever taken away: one without a stroke, or a demo from the lab. The painting of version 29 became the first page (`moveIn`), checked with the real version 29 (`2c4afbf`) and wet paint.
+- Storage: every painting is a page and stays (`src/ui/pages.ts`, `src/ui/keeper.ts`, "Many pages" in `docs/ENGINE.md`). By itself the app only takes away a loose sheet: one without a stroke, or a demo from the lab. The painting of version 29 became the first page (`moveIn`), checked with the real version 29 (`2c4afbf`) and wet paint.
 - `src/ui/paint/FinishCard.tsx`, `src/ui/month/MonthPage.tsx`, a simple Home with "Keep painting", "Just paint" and "All pages" until step 5, and lab texts that no longer say that a painting is replaced.
 - Version 31: upright, the month is laid out as on the closed phone, with New page beside the title (`design/phase-2/README.md`). Also moved off the fold or out of the strip: the text of an empty month, the arrows beside "September 2025", and the version on Home upright.
 - `tests/month.browser.test.ts` tests all of it in a browser, with its own part in `site.yml`. Twenty copies with one mistake each were all caught. What it shares with the painting test is in `tests/browser.ts`.
-- Decided while building, told to the owner with version 31: a page belongs to the day it was started; pages without a name are in the month too, so nothing gets lost; a sheet painted on by hand in the lab is a page like any other; an empty name is allowed; the arrow goes back to where the page was opened from; the month and its colors count strokes, also undone ones.
+- Decided while building, and the owner agrees: a page belongs to the day it was started; pages without a name are in the month too, so nothing gets lost; a sheet painted on by hand in the lab is a page like any other; an empty name is allowed; the arrow goes back to where the page was opened from; the month and its colors count strokes, also undone ones.
 
-Waiting for the owner: whether version 31 is right upright, and whether they want a way to throw a page away. The approved pictures have none.
+Throwing away, version 32: a bin beside New page in the month, a tick on every page that should go, and "Bring back" until the person leaves the month. The pages are only hidden until then, so they are back when the phone closes the app before that. Told to the owner. The bin is not there while the month has no pages. "Many pages" in `docs/ENGINE.md` says what may erase a page.
 
 What Phase 1 did:
 

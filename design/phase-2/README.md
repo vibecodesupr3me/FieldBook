@@ -13,9 +13,19 @@ They fit the real phone: 466 x 678 closed, 951 x 669 or 951 x 587 open, 669 x 86
 | `07-upright-*` | New, because the owner often holds the open phone upright. The paints lie at the bottom, off the fold. |
 | `08-paints-*` | "From the scene" is gone. Closed is a new layout: the nine places on top, the box below. |
 | `15-month-*` | The second column moved off the fold. The Pages/Palettes switch and "Print the month" are gone. New: a way back to Home, arrows to other months, and the name under each page. A day with more than one page opens a card with all of them (`15-month-open-day`). Closed is a new layout, with the colors used most below the last page. |
+| `15-month-upright` | Drawn after it was built in version 31, which the owner approved on the Duo. |
 | `finish-*` | New: "Finish" asks for a name. The card is at the top, so the keyboard has room below it. |
 
 Pictures that end in `-short` show the height of 587, which the phone sometimes gives after returning from another app.
+
+## Throwing a page away
+
+The owner asked for it after version 31 and chose A ("I like A"). Built in version 32.
+
+- **A, in the month**, `away-a-*`: a bin beside New page. A tap on it, and then on every page that should go; the button at the end says how many. While choosing, several pages of one day each have a place of their own, so none goes unseen. Afterwards "Bring back" stays until the person leaves the month. Only then are the pages gone for good. The bin is hidden while the month has no pages.
+- B, not chosen, `away-b-*`: a bin on the card of Finish, then a question. One page at a time, and nothing can be brought back.
+
+On the open phone, "2 pages thrown away" takes two lines beside "Bring back", above New page in the left column. Held upright, the bar lies below the fold, in the middle. There is no picture of these two.
 
 Not drawn yet: where the taped picture and the backup file go. Show those before step 6.
 
@@ -29,7 +39,7 @@ Not drawn yet: where the taped picture and the backup file go. Show those before
 
 - With nine paints, a swap sign takes the place of the +. Without it, the box could not be opened any more to swap one.
 - 08 on the open phone held upright has no picture: your paints above the fold, the box below it.
-- 15 on the open phone held upright has no picture either. The first try (version 30) had the title, the colors and New page above the fold, and the owner found that too much. From version 31 it is laid out as on the closed phone: the title, the pages right below it, and the colors after the last page. New page is beside the title. The space between two rows always lies on the fold: the first row is placed for that, and scrolling comes to rest only in steps of one row.
+- 15 on the open phone held upright (`15-month-upright`): the first try (version 30) had the title, the colors and New page above the fold, and the owner found that too much. From version 31 it is laid out as on the closed phone: the title, the pages right below it, and the colors after the last page. New page is beside the title. The space between two rows always lies on the fold: the first row is placed for that, and scrolling comes to rest only in steps of one row.
 - Finish on the open phone held upright has no picture: the same card, 420 wide, in the middle at the top, above the fold. The card with the pages of one day lies below the fold there.
 - A month of another year shows its year, small, behind the name.
 

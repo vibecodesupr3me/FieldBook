@@ -107,7 +107,8 @@ The paint should behave like watercolor: it flows, blooms, dries, and layers. Th
 - Version 29, the paint box: passed, with the faint eye.
 - Version 29 to 30, tried here with the published version 29 and wet paint: after the update nothing stored was lost, and the painting was in the month. The owner's own painting came along too: their picture of the month shows it.
 - Version 30, many pages, Finish and the month: "everything worked great". Held upright, the buttons and colors at the top of the month took too much room: 394 of the 869 units, so only two rows of pages fitted. Version 31 makes that 85.
-- That picture was taken upright: 669 x 951 with the strip for the clock, so the page itself was 869 tall again.
+- Version 31, the new month upright, Finish, several pages on one day, and new sheets in the lab: "Everything worked from the test".
+- That picture of version 30 was taken upright: 669 x 951 with the strip for the clock, so the page itself was 869 tall again.
 
 ### What happens when the phone opens or closes
 

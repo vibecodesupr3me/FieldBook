@@ -62,7 +62,7 @@ export const screens = [closed, closedShort, open, short, upright];
 
 /** On the screen that is in front: below a card, the one before stays open. */
 export const button = (page: Page, name: string | RegExp) =>
-  page.locator('main:not([inert])').getByRole('button', { name, exact: true });
+  page.locator(':is(main, aside):not([inert])').getByRole('button', { name, exact: true });
 
 /** The buttons work before the paper does. */
 export const paperReady = async (page: Page) => {
@@ -128,7 +128,7 @@ export async function brokenRules(page: Page, size: typeof closed, list = 'no li
   const right = size === upright ? 0 : 84;
   const boxes = await page.evaluate(
     (inList) =>
-      [...document.querySelectorAll('main:not([inert]) :is(button, a, input, p, h1, h2, b, .month-color)')]
+      [...document.querySelectorAll(':is(main, aside):not([inert]) :is(button, a, input, p, h1, h2, b, .month-color)')]
         .filter((each) => each.getClientRects().length > 0)
         .map((each) => {
           const { left, top, right, bottom } = each.getBoundingClientRect();
