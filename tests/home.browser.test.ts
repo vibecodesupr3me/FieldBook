@@ -14,7 +14,20 @@ beforeAll(async () => {
 
 afterAll(() => browser?.close());
 
-const start = (size = closed) => openBook(browser, size);
+/**
+ * Leaving a page waits two seconds for its pictures. That is plenty for the phone, but not for
+ * GitHub's computers. Here it waits as long as the test says.
+ */
+const waitFor = (time: number) => {
+  const real = window.setTimeout;
+  window.setTimeout = ((what: () => void, after?: number) => real(what, after === 2000 ? time : after)) as typeof setTimeout;
+};
+const start = async (size = closed) => {
+  const book = await openBook(browser, size);
+  await book.page.addInitScript(waitFor, 60_000);
+  await book.page.evaluate(waitFor, 60_000);
+  return book;
+};
 const home = async (page: Page) => {
   await button(page, 'Home').click();
   await page.locator('.home-last > *').first().waitFor();
@@ -90,6 +103,32 @@ describe('Home', () => {
     expect(await large(page)).toMatchObject({ teal: false, coral: true });
     await button(page, 'All pages').click();
     expect(await listed(page, 2)).toEqual(['19 December, no name', '20 December, no name']);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  it('shows the small picture when there is no time for the large one, never an older painting', async () => {
+    const { page, errors } = await start();
+    await newPage(page, 'Just paint');
+    await paintIn(page, 'Teal');
+    await leave(page, 'Home');
+    expect(await large(page)).toEqual({ teal: true, coral: false, width: 1024 });
+    await button(page, 'Keep painting').click();
+    await back(page);
+    await paintIn(page, 'Coral', 400);
+    // The phone is so slow that the time is over once the small one is stored.
+    await page.evaluate(`import('/FieldBook/src/platform/index.ts').then(({ platform: { files } }) => {
+      const { write } = files;
+      const { setTimeout: real } = window;
+      let over;
+      window.setTimeout = (what, after) => (after === 60000 || after === 2000 ? void (over = what) : real(what, after));
+      files.write = async (changes) => {
+        await write(changes);
+        if ([...changes.keys()].some((name) => name.endsWith('/picture'))) over?.();
+      };
+    })`);
+    await leave(page, 'Home');
+    expect(await large(page)).toEqual({ teal: true, coral: true, width: 384 });
     expect(errors).toEqual([]);
     await page.close();
   });
