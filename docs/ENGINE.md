@@ -175,7 +175,7 @@ Bringing it back (`load`):
 
 ## Many pages
 
-Built in version 30, **not tested on the Duo yet**.
+Built in version 30, passed on the Duo. `tests/month.browser.test.ts` checks in a real browser that no new sheet, demo or test, also in the lab, changes a single number of another page.
 
 - `painting/latest` only says which page lies on the desk: `{ id }`. The id is the time the page was started. Until version 29 it held the whole note of the only painting.
 - Every page has `page/<id>/note` (what `load` needs), `page/<id>/about` (name, strokes with each paint, where the paint is) and `page/<id>/picture` (for the month). Pieces, actions and the recording stay under `painting/<id>/`. The name is not in the note, so naming a page never gets in the way of a copy that is being stored.

@@ -104,6 +104,11 @@ The paint should behave like watercolor: it flows, blooms, dries, and layers. Th
 - A new clue about the empty band: turning from upright to sideways, the page was first 951 x 587 and one second later 951 x 669. So the phone passes through the short height on a turn, and after some returns from another app it stays there (it did in the same test). The closed page was once 596 tall instead of 678, also 82 less, just as the app went to the background.
 - The owner on version 28: everything in the list of things to try worked. The eye should become very see-through instead of disappearing, so it can be tapped again with the Pencil or a finger. Version 29 does that.
 
+- Version 29, the paint box: passed, with the faint eye.
+- Version 29 to 30, tried here with the published version 29 and wet paint: after the update nothing stored was lost, and the painting was in the month. The owner's own painting came along too: their picture of the month shows it.
+- Version 30, many pages, Finish and the month: "everything worked great". Held upright, the buttons and colors at the top of the month took too much room: 394 of the 869 units, so only two rows of pages fitted. Version 31 makes that 85.
+- That picture was taken upright: 669 x 951 with the strip for the clock, so the page itself was 869 tall again.
+
 ### What happens when the phone opens or closes
 
 - Closed to open: the page grows. The painting stays the same physical size and stays centered, and blank paper is added around it.

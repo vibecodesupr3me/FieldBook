@@ -173,6 +173,11 @@ pre {
     padding-top: max(24px, env(safe-area-inset-top));
   }
 
+  /* So that all of it is above the fold, which is 475.5 from the bottom. */
+  .home {
+    gap: 8px;
+  }
+
   .pane:last-child:not(:first-child) {
     padding-bottom: max(24px, env(safe-area-inset-bottom));
   }

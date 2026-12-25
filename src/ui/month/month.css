@@ -74,8 +74,9 @@ button:where(:is(.month, .day) :not(.main)) {
   white-space: nowrap;
 }
 
+/* So small that the longest, "September 2025", leaves room for the arrows. */
 .month h1 small {
-  font: 500 17px/1 Figtree, sans-serif;
+  font: 500 14px/1 Figtree, sans-serif;
 }
 
 .month-turn {
@@ -226,32 +227,12 @@ button:where(:is(.month, .day) :not(.main)) {
 }
 
 /* The open phone: the pages scroll beside the rest. */
-@media (min-width: 560px) {
+@media (min-width: 560px) and (orientation: landscape) {
   .month {
     overflow: hidden;
     display: grid;
-    background: var(--background);
-  }
-
-  .month-pages {
-    overflow: hidden auto;
-    overscroll-behavior: contain;
-    padding-bottom: var(--bottom);
-    background: var(--paper);
-  }
-
-  .month-page {
-    scroll-margin: 20px 0 34px;
-  }
-
-  .month-new {
-    background: none;
-  }
-}
-
-@media (min-width: 560px) and (orientation: landscape) {
-  .month {
     grid-template: auto 1fr auto / 326px minmax(0, 1fr);
+    background: var(--background);
   }
 
   .month > :not(.month-pages) {
@@ -278,11 +259,23 @@ button:where(:is(.month, .day) :not(.main)) {
   /* The fold lies in the space between the first and the second column. */
   .month-pages {
     grid-area: 1 / 2 / -1 / 3;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
     padding-top: calc(20px + env(safe-area-inset-top));
-    padding-left: max(16px, calc(50vw - 8px - 117px - 326px));
     padding-right: 0;
+    padding-bottom: var(--bottom);
+    padding-left: max(16px, calc(50vw - 8px - 117px - 326px));
     grid-template-columns: repeat(4, 117px);
     gap: 16px;
+    background: var(--paper);
+  }
+
+  .month-pages p {
+    grid-column: 2 / -1; /* off the fold */
+  }
+
+  .month-page {
+    scroll-margin: 20px 0 34px;
   }
 
   .month-colors {
@@ -293,6 +286,7 @@ button:where(:is(.month, .day) :not(.main)) {
   .month-new {
     padding-top: 0;
     grid-row: 3;
+    background: none;
   }
 
   .day {
@@ -301,46 +295,92 @@ button:where(:is(.month, .day) :not(.main)) {
   }
 }
 
-/* Upright, everything but the pages is above the fold, which is 475.5 from the bottom. */
+/* Upright, as on the closed phone, but New page is beside the title, so the pages begin near the
+   top. The fold is 475.5 from the bottom. The first row is placed so that the space between two
+   rows lies on it, and scrolling comes to rest only in steps of one row, so that stays true. */
 @media (min-width: 560px) and (orientation: portrait) {
   .month {
-    grid-template: auto 1fr auto 475.5px / minmax(0, 1fr);
+    --left: max(24px, env(safe-area-inset-left));
+    --right: max(24px, env(safe-area-inset-right));
+    --head: calc(76px + env(safe-area-inset-top));
+    --gap: 16px;
+    container-type: size; /* 100cqh is its real height. Safari's 100vh may not be. */
+    scroll-snap-type: y mandatory;
   }
 
-  .month > * {
-    padding-left: 24px;
-    padding-right: 24px;
+  .month > *,
+  .month::after {
+    /* A picture is as wide as its column. Its name takes 26 and the space above that 5. */
+    --row: calc((100cqw - var(--left) - var(--right) - 4 * var(--gap)) / 5 + 31px);
+    --step: calc(var(--row) + var(--gap));
+    --above: calc(4px + mod(100cqh - 475.5px + var(--gap) / 2 - var(--head) - 4px, var(--step)));
+  }
+
+  .month-new {
+    order: -1;
+    top: 0;
+    z-index: 2;
+    align-self: flex-end;
+    height: var(--head);
+    margin: 0 0 calc(-1 * var(--head));
+    padding: calc(12px + env(safe-area-inset-top)) var(--right) 0 0;
+    background: none;
+  }
+
+  .month-new button {
+    width: 128px;
+  }
+
+  .month-head {
+    padding-right: calc(var(--right) + 128px + 10px);
   }
 
   .month-pages {
-    grid-row: 4;
-    padding-top: 16px;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 16px;
+    padding-top: var(--above);
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-auto-rows: var(--row);
+    gap: var(--gap);
   }
 
+  /* The margin at the bottom is more than half a step. With less, the last page would stay where
+     its name is under the bar. */
+  .month-page,
   .month-colors {
+    scroll-snap-align: start;
+    scroll-margin: calc(var(--head) + var(--above)) 0 120px;
+  }
+
+  /* As high as a row of pages. */
+  .month-colors {
+    height: var(--row);
+    margin-top: var(--gap);
     padding-top: 0;
-    align-self: center;
+    align-content: start;
     grid-template-columns: 1fr 1fr;
-    gap: 10px 24px;
+    gap: 6px 24px;
   }
 
   .month-colors h2 {
     grid-column: 1 / -1;
   }
 
-  .month-new {
-    padding-top: 0;
-    padding-bottom: 20px;
-    grid-row: 3;
+  /* So that the end of the scrolling is a whole number of rows too. */
+  .month::after {
+    content: '';
+    flex: none;
+    --rest: calc(100cqh - var(--head) - var(--above) + var(--gap) - var(--bottom));
+    height: calc(var(--bottom) + mod(var(--rest), var(--step)));
   }
 
+  /* Below the fold, 14 from it. */
   .day {
-    padding-top: calc(100vh - 475.5px + 14px);
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) calc(461.5px - var(--bottom));
   }
 
   .day section {
+    grid-row: 2;
+    align-self: start;
     width: 420px;
     max-width: 100%;
     margin: 0 auto;
