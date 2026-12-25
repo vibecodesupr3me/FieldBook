@@ -32,7 +32,7 @@ async function start(size: typeof closed) {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.setViewportSize(size);
-  await button(page, 'Paint').click();
+  await button(page, 'Just paint').click();
   await ready(page);
   await page.waitForTimeout(700);
   return { page, errors, address: page.url() };
@@ -101,7 +101,7 @@ describe('the painting screen', () => {
     await stroke(page, 400);
     await undoable(page);
     await button(page, 'Home').click();
-    await button(page, 'Paint').click();
+    await button(page, 'Keep painting').click();
     await until(page, 'Your painting is back.');
     await painted(page, 'coral');
     await painted(page, 'teal');
@@ -111,6 +111,7 @@ describe('the painting screen', () => {
     // A tool is kept too. Then no paint is chosen.
     await button(page, 'Lift').click();
     await button(page, 'Home').click();
+    await page.locator('h1').waitFor(); // once the picture for the month is made
     expect(await page.locator('body').innerText()).toMatch(/Version \d+/);
     await page.getByRole('link', { name: 'Open the paint lab' }).click();
     await until(page, 'Your painting is back.');
@@ -119,7 +120,7 @@ describe('the painting screen', () => {
     expect(diary).toMatch(/painting screen left; painting \d+ frames/);
     await page.goto(address);
     expect(await page.locator('h1').innerText()).toBe('Field Book'); // Home was the last screen
-    await button(page, 'Paint').click();
+    await button(page, 'Keep painting').click();
     expect([await pressed(page, 'Lift'), await pressed(page, 'Coral')]).toEqual([true, false]);
     expect(errors).toEqual([]);
     await page.close();
@@ -208,13 +209,13 @@ describe('the painting screen', () => {
     const sizes = [closed, closedShort, open, short, upright];
     const wide = (size: typeof closed) => (size.width > 560 ? 1 : 0); // Wet map
     const found: string[] = [];
-    for (const size of sizes) found.push(...(await wrong(size, 13 + wide(size))));
+    for (const size of sizes) found.push(...(await wrong(size, 14 + wide(size))));
     await button(page, 'Add a paint').click();
     for (const size of sizes) found.push(...(await wrong(size, 5 + 12 + 2)));
     for (const name of ['Rose', 'Ochre', 'Umber', 'Grey']) await button(page, name).click();
     for (const size of sizes) found.push(...(await wrong(size, 9 + 12 + 2)));
     await button(page, 'Done').click();
-    for (const size of sizes) found.push(...(await wrong(size, 17 + wide(size))));
+    for (const size of sizes) found.push(...(await wrong(size, 18 + wide(size))));
     expect(found).toEqual([]);
     await page.close();
   });

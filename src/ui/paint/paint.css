@@ -34,8 +34,11 @@
 .paint button {
   border: 0;
   font: inherit;
-  color: inherit;
   touch-action: manipulation;
+}
+
+.paint button:not(.main) {
+  color: inherit;
 }
 
 .paint-round {
@@ -50,6 +53,11 @@
 
 .paint button:disabled svg {
   opacity: 0.4;
+}
+
+/* Behind the question for the name. */
+.paint.finishing > :not(canvas) {
+  visibility: hidden;
 }
 
 /* Only the paper. The eye stays where it was, so it can be found again. */
@@ -148,13 +156,38 @@
   background: none;
 }
 
-.paint-wet {
+.paint-low {
   right: var(--right);
   bottom: var(--bottom);
+  display: flex;
+  gap: 8px;
+}
+
+.paint-wet {
   height: 56px;
   padding: 0 18px;
   border-radius: 28px;
   background: var(--light);
+}
+
+.paint .paint-finish {
+  height: 48px;
+  min-height: 0;
+  padding: 0 22px;
+  border-radius: 24px;
+  font-weight: 700;
+}
+
+.paint-low .paint-finish {
+  height: 56px;
+  padding: 0 28px;
+  border-radius: 28px;
+}
+
+/* On an empty page. Paint must not show through. */
+.paint-finish:disabled {
+  color: #fff9;
+  background: #d9a497;
 }
 
 .paint-tools button[aria-pressed='true'],

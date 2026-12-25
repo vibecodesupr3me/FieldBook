@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { engineVersion, paints, type PaperKind, type Tool, type WatercolorEngine } from '../../engine';
 import { platform } from '../../platform';
-import { Diary } from '../diary';
 import { page } from '../drawingSize';
 import { openRecording } from '../keeper';
+import { log } from '../log';
 import { loadedBrush, startSettings, usesPaint, version } from '../settings';
 import { swatch } from '../swatches';
 import { useSheet } from '../useSheet';
@@ -18,7 +18,6 @@ const papers: [PaperKind, string][] = [
   ['cold', 'Cold'],
   ['rough', 'Rough'],
 ];
-const log = new Diary(platform.storage);
 const hint =
   'Lean the Pencil for a wide wash. Hold it upright for a line. Move fast for dry brush. Two fingers zoom and move the page.';
 
@@ -31,7 +30,6 @@ export function LabPage() {
   const [hidden, setHidden] = useState(false);
   const [more, setMore] = useState(false);
   const [message, setMessage] = useState(hint);
-  const [replacing, setReplacing] = useState(false); // asked once whether the painting may go
   const [busy, setBusy] = useState(false);
   const [making, setMaking] = useState(false); // a picture
   const [picture, setPicture] = useState<Taken | null>(null);
@@ -52,7 +50,6 @@ export function LabPage() {
   });
 
   useEffect(() => log.add(`lab, ${version}`), []);
-  useEffect(() => setReplacing(false), [problem]);
   useEffect(() => void writeDesk(platform.storage, { settings, paintId, tool }), [settings, paintId, tool]);
 
   const newSheet = (kind: PaperKind) => {
@@ -151,7 +148,7 @@ export function LabPage() {
     setBusy(true);
     setMore(false);
     setMessage(`${demo.name}. ${demo.look}`);
-    const engine = await openSheet('new');
+    const engine = await openSheet('demo');
     if (!engine) return setBusy(false);
     const canvas = canvasRef.current!;
     // Beside the panel on the open phone, above it on the closed one.
@@ -224,12 +221,11 @@ export function LabPage() {
           <button
             className="pill light"
             onClick={() => {
-              if (!replacing) return setReplacing(true);
               setBusy(false);
               newSheet(paper);
             }}
           >
-            {replacing ? 'Yes, replace my painting' : 'Start on new paper'}
+            Start on new paper
           </button>
           <p>
             <small>
@@ -269,7 +265,10 @@ export function LabPage() {
                 </button>
               </div>
               <h2>See the seven behaviors</h2>
-              <p>Each one starts a new sheet, which replaces your painting. Then watch it dry, about a minute.</p>
+              <p>
+                Each one gets a sheet of its own, which goes again unless you paint on it. Your pages stay
+                in the month. Then watch it dry, about a minute.
+              </p>
               <div className="lab-actions two">
                 {demos.map((demo) => (
                   <button key={demo.name} className="pill" onClick={() => showDemo(demo)}>
@@ -278,7 +277,7 @@ export function LabPage() {
                 ))}
               </div>
               <h2>New sheet of paper</h2>
-              <p>It replaces your painting.</p>
+              <p>The page you have now stays in the month. The new one goes there with its first stroke.</p>
               <div className="lab-actions">
                 {papers.map(([kind, name]) => (
                   <button

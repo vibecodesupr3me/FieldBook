@@ -165,13 +165,23 @@ Bringing it back (`load`):
 - A stroke that was cut off is ended where it stopped.
 - When the phone cannot read its storage, nothing is written over it. Only the owner can choose new paper then.
 - Lost graphics bring the painting back without asking, at most twice in a minute.
-- A new sheet waits until the one before is stored, also when that one was on another screen (`closing` in `src/ui/useSheet.ts`). With slow storage, going Home and straight back would otherwise open the painting without its last stroke.
+- A sheet waits until the one before is stored, also when that one was on another screen (`allStored` in `keeper.ts`). With slow storage, going Home and straight back would otherwise open the painting without its last stroke.
 - `tests/restore.browser.test.ts` stops a painting again and again, also halfway through a copy and right after undo, and wants exactly the same picture as without any stop.
 - Undo starts anew then. It reaches back over the strokes that were painted again since the copy, and no further.
 - Paintings from version 22 still open (`upToDate` in `keeper.ts`).
 - Every copy knows how large its sheet was. A painting from a smaller sheet is put in the middle of the larger one (`placedOn` in `pieces.ts`), and the next copy stores all of it anew. This works only when the difference is a whole number of 128 cells on each side.
 - **Not handled:** the app open in two Safari tabs at once. Both would write to the same painting.
 - In Chrome, `finish()` does not wait for the graphics chip. A test that has to wait reads one pixel.
+
+## Many pages
+
+Built in version 30, **not tested on the Duo yet**.
+
+- `painting/latest` only says which page lies on the desk: `{ id }`. The id is the time the page was started. Until version 29 it held the whole note of the only painting.
+- Every page has `page/<id>/note` (what `load` needs), `page/<id>/about` (name, strokes with each paint, where the paint is) and `page/<id>/picture` (for the month). Pieces, actions and the recording stay under `painting/<id>/`. The name is not in the note, so naming a page never gets in the way of a copy that is being stored.
+- A sheet is marked with `loose/<id>` until its first stroke. A demo from the lab keeps that mark until the person paints on it. `tidy` takes away loose sheets, except the one on the desk, and nothing else. **Nothing else in the app may erase a page.**
+- `allStored` comes before a page is opened, listed or started. It waits for the page before, and turns the note of version 29 (or 22) into the new files, all at once or not at all. A new sheet must never start without it, or it would write over that note.
+- The picture for the month is made after a pause of 6 seconds and when the person leaves the page. It shows the square around the paint (`squareFor` in `pages.ts`).
 
 ## Undo and redo
 

@@ -1,4 +1,4 @@
-// Keeps the painting in the phone's storage while it is made, and opens it again.
+// Keeps a painting in the phone's storage while it is made, and opens it again.
 //
 // Two things are stored: copies of the page, piece by piece, and every stroke or setting
 // since then. A stroke is stored within half a second, so that is the most a crash can
@@ -10,11 +10,18 @@
 //
 // For the replay, every stroke and setting since the first one stays too. Once the copies no
 // longer need them, they are packed tightly and put away.
+//
+// Every painting is a page of its own and stays. Only a loose one is taken away when another
+// sheet comes: one without a single stroke, or a demo from the lab.
 import {
   pack, pathOf, unpack, type Action, type CopyReceiver, type EngineState, type Packed, type PaperKind,
   type Picture, type Piece, type SavedPainting,
 } from '../engine';
 import type { Platform } from '../platform';
+import {
+  aboutName, deskName, looseName, looseRoot, newId, noteName, PageWatcher, pictureName, startOf, toStore,
+  type About, type StoredPicture,
+} from './pages';
 
 type Files = Platform['files'];
 type Change = [name: string, value: unknown];
@@ -61,11 +68,10 @@ interface Stretch extends Packed {
 }
 
 /** A small picture of the painting at a pause, for the replay. */
-interface Stage extends Omit<Picture, 'file'> {
+interface Stage extends StoredPicture {
+  step: number;
   /** The time of day, in milliseconds since 1970. */
   at: number;
-  type: string;
-  bytes: ArrayBuffer;
 }
 
 /** The same note, as version 22 wrote it. */
@@ -91,7 +97,6 @@ interface Batch {
 }
 
 const root = 'painting/';
-const latestName = `${root}latest`;
 /** Where version 21 kept its test copies. */
 const oldRoot = 'copy/';
 /** Milliseconds before something done is stored. */
@@ -154,10 +159,61 @@ const count = (actions: readonly Action[]) => ({
 const since = (log: readonly Batch[], { number }: Copy) =>
   pathOf(log.filter(({ copy }) => copy >= number).flatMap(({ actions }) => actions));
 
+/** What was closed and is not stored yet. */
+let closing: Promise<unknown> = Promise.resolve();
+const moves = new WeakMap<Files, Promise<void>>();
+
+/**
+ * Call it before a page is opened, listed or started: then all that was painted before is
+ * stored, and a painting from before version 30 is a page like the others.
+ */
+export async function allStored(files: Files): Promise<void> {
+  await closing;
+  const move = moves.get(files) ?? moveIn(files);
+  moves.set(files, move);
+  await move.catch((error: unknown) => {
+    moves.delete(files); // the next one tries again
+    throw error;
+  });
+}
+
+/** Until version 29 there was one painting. It becomes the first page, all of it or nothing. */
+async function moveIn(files: Files): Promise<void> {
+  const found = (await files.read(deskName)) as Latest | OldLatest | { id: string } | undefined;
+  if (!found || !('sheet' in found)) return;
+  const note = upToDate(found);
+  const { id, sheet, recording } = note;
+  const names = await files.names(folder(id));
+  const watcher = new PageWatcher();
+  let known = false;
+  let strokes = 0;
+  try {
+    for (const action of (await readRecording(files, note, names))?.actions ?? []) {
+      watcher.did(action);
+      if (action.kind === 'begin') strokes += 1;
+    }
+    known = recording !== undefined;
+  } catch {
+    // Only the month needs it. The painting must open all the same.
+  }
+  const { width, height } = sheet;
+  const all = { left: -width / 2, top: -height / 2, right: width / 2, bottom: height / 2 };
+  const about: About = known ? watcher.about : { ...watcher.about, box: all };
+  const newest = names.filter((name) => name.startsWith(picturesStart(id))).sort().at(-1);
+  const stage = newest && ((await files.read(newest)) as Stage | undefined);
+  const changes = new Map<string, unknown>([[noteName(id), note], [aboutName(id), about], [deskName, { id }]]);
+  if (stage) changes.set(pictureName(id), stage);
+  if (known && strokes === 0) changes.set(looseName(id), true);
+  await files.write(changes);
+}
+
 /** A painting from the phone's storage. */
 export interface Opened {
   painting: SavedPainting;
   latest: Latest;
+  about: About;
+  /** Nobody painted on it yet, so it goes when another sheet comes. */
+  loose: boolean;
   /** The pieces that were put back. */
   places: Place[];
   log: Batch[];
@@ -167,12 +223,27 @@ export interface Opened {
   bad: number;
 }
 
-/** Null when nothing was ever painted. Fails when the phone cannot read its storage. */
+/** Null when no page was ever started. */
+async function readLatest(files: Files): Promise<Latest | null> {
+  await allStored(files);
+  const desk = (await files.read(deskName)) as { id: string } | undefined;
+  if (!desk) return null;
+  const note = (await files.read(noteName(desk.id))) as Latest | undefined;
+  if (!note) throw new Error(`page ${desk.id} has no note`);
+  return note;
+}
+
+/**
+ * The page on the desk, or null when none was ever started. Fails when the phone cannot read
+ * its storage.
+ */
 export async function openLast(files: Files): Promise<Opened | null> {
-  const note = (await files.read(latestName)) as Latest | OldLatest | undefined;
-  if (!note) return null;
-  const latest = upToDate(note);
-  const names = await files.names(folder(latest.id));
+  const latest = await readLatest(files);
+  if (!latest) return null;
+  const { id } = latest;
+  const [names, about, loose] = await Promise.all([
+    files.names(folder(id)), files.read(aboutName(id)), files.read(looseName(id)),
+  ]);
   const log = await readLog(files, latest, names);
 
   // The newest copy, unless a stroke in it was undone.
@@ -193,6 +264,8 @@ export async function openLast(files: Files): Promise<Opened | null> {
       actions: path,
     },
     latest,
+    about: (about as About | undefined) ?? { name: '', used: {} },
+    loose: loose !== undefined,
     places: good.map(({ place }) => place),
     log,
     names,
@@ -210,13 +283,16 @@ export interface Recording {
 }
 
 /**
- * The recording of the stored painting, or null when it has none. Call it when no `Keeper`
- * is at work on that painting.
+ * The recording of the page on the desk, or null when it has none. Call it when no `Keeper`
+ * is at work on that page.
  */
 export async function openRecording(files: Files): Promise<Recording | null> {
-  const latest = (await files.read(latestName)) as Latest | undefined;
-  if (!latest?.recording) return null;
-  const names = await files.names(folder(latest.id));
+  const latest = await readLatest(files);
+  return latest && readRecording(files, latest, await files.names(folder(latest.id)));
+}
+
+async function readRecording(files: Files, latest: Latest, names: string[]): Promise<Recording | null> {
+  if (!latest.recording) return null;
   const start = strokesStart(latest.id);
   const stretches = await Promise.all(
     names.filter((name) => name.startsWith(start)).sort().map((name) => files.read(name) as Promise<Stretch>),
@@ -237,8 +313,12 @@ export class Keeper implements CopyReceiver {
   /** True while a copy is on its way. */
   busy = false;
   private latest: Latest | null = null;
-  /** The note of a new sheet, until it is stored. Goes along with whatever is stored next. */
-  private fresh: Latest | null = null;
+  private page = new PageWatcher();
+  private isLoose = true;
+  /** True while the lab paints by itself. Its strokes do not make a page. */
+  private demo = false;
+  /** Small files that changed. They go along with whatever is stored next. */
+  private readonly fresh = new Map<string, unknown>();
   private copy = 0;
   /** Counts the files, so that none ever has the name of another. */
   private next = 0;
@@ -272,20 +352,64 @@ export class Keeper implements CopyReceiver {
     private readonly now: () => number = () => Date.now(),
   ) {}
 
-  /** An empty sheet takes the place of the painting that was kept until now. */
-  startNew(sheet: Sheet) {
+  /** A page of its own from the first stroke on, but not from the strokes of a demo. */
+  startNew(sheet: Sheet, demo = false) {
     const { width, height } = sheet;
     const copies: Copy[] = [{ number: 0, size: { width, height }, state: null, pieces: [] }];
     const recording = { strokes: 0, points: 0 };
-    this.latest = { id: this.now().toString(36), sheet, time: this.now(), copies, recording };
-    this.fresh = this.latest;
+    const id = newId(this.now());
+    this.latest = { id, sheet, time: this.now(), copies, recording };
+    this.demo = demo;
+    this.isLoose = true;
+    this.fresh.set(noteName(id), this.latest);
+    this.fresh.set(aboutName(id), this.page.about);
+    this.fresh.set(looseName(id), true);
+    this.fresh.set(deskName, { id });
     this.store([]).then(() => this.track(this.tidy()), () => {});
   }
 
+  /** The person paints on it, also if it began as a demo. */
+  byHand() {
+    this.demo = false;
+    if (!this.isLoose) return;
+    this.isLoose = false;
+    this.fresh.set(looseName(this.latest!.id), null);
+    this.storeSoon();
+  }
+
+  /** Nobody painted on it yet, so it goes when another sheet comes. */
+  get loose(): boolean {
+    return this.isLoose;
+  }
+
+  get about(): About {
+    return this.page.about;
+  }
+
+  /** When the page was started, in milliseconds since 1970. */
+  get started(): number {
+    return startOf(this.latest!.id);
+  }
+
+  /** Resolves when the name is stored, together with everything painted until now. */
+  rename(name: string): Promise<void> {
+    this.page.about = { ...this.page.about, name };
+    this.fresh.set(aboutName(this.latest!.id), this.page.about);
+    return this.store([]);
+  }
+
+  /** For the month. */
+  async keepPicture(picture: Picture) {
+    const stored = await toStore(picture);
+    if (!this.closed) await this.store([[pictureName(this.latest!.id), stored]]);
+  }
+
   /** Goes on with a painting that was opened, on this sheet. It can be larger than it was. */
-  resume({ painting, latest, places, log, names }: Opened, sheet: Sheet) {
+  resume({ painting, latest, about, loose, places, log, names }: Opened, sheet: Sheet) {
     const copies = latest.copies.map((copy) => ({ ...copy, size: sizeOf(copy, latest.sheet) }));
     this.latest = { ...latest, sheet, copies };
+    this.page = new PageWatcher(about);
+    this.isLoose = loose;
     this.log = [...log];
     this.names = new Set(names);
     const { size } = painting;
@@ -302,6 +426,8 @@ export class Keeper implements CopyReceiver {
   }
 
   did(action: Action) {
+    if (action.kind === 'begin' && !this.demo) this.byHand();
+    if (this.page.did(action)) this.fresh.set(aboutName(this.latest!.id), this.page.about);
     const last = this.waiting.at(-1);
     if (last && !last.tried && last.copy === this.copy) last.actions.push(action);
     else {
@@ -370,6 +496,8 @@ export class Keeper implements CopyReceiver {
       (name) => !needed.has(name) && !name.startsWith(replay(latest.id)),
     );
     const changes = old.map((name): Change => [name, null]);
+    // Once more, because everything depends on it: a loose page is taken away one day.
+    if (!this.isLoose) changes.push([looseName(latest.id), null]);
     const over = this.log.filter((batch) => !log.includes(batch)).flatMap(({ actions }) => actions);
     if (latest.recording && over.length > 0) {
       const stretch: Stretch = { ...pack(over), sheet: latest.sheet };
@@ -379,7 +507,7 @@ export class Keeper implements CopyReceiver {
         strokes: latest.recording.strokes + strokes, points: latest.recording.points + points,
       };
     }
-    await this.store([[latestName, latest], ...changes]);
+    await this.store([[noteName(latest.id), latest], ...changes]);
     this.latest = latest;
     this.log = this.log.filter(({ name }) => !old.includes(name));
     for (const [place, { name }] of this.dry) if (!needed.has(name)) this.dry.delete(place);
@@ -393,9 +521,9 @@ export class Keeper implements CopyReceiver {
   }
 
   /** Keeps a small picture of the painting for the replay. */
-  async keepStage({ file, ...rest }: Picture) {
+  async keepStage(picture: Picture) {
     if (!this.recorded) return;
-    const stage: Stage = { ...rest, at: this.now(), type: file.type, bytes: await file.arrayBuffer() };
+    const stage: Stage = { ...(await toStore(picture)), step: picture.step, at: this.now() };
     if (!this.closed) await this.store([[`${picturesStart(this.latest!.id)}${this.number()}`, stage]]);
   }
 
@@ -403,14 +531,19 @@ export class Keeper implements CopyReceiver {
   flush() {
     clearTimeout(this.timer);
     this.timer = undefined;
-    if (this.waiting.length > 0 || this.fresh) this.store([]).catch(() => {});
+    if (this.waiting.length > 0 || this.fresh.size > 0) this.store([]).catch(() => {});
   }
 
-  /** Resolves when everything is stored. Call it before the painting is opened again. */
-  async close() {
+  /** Resolves when everything is stored. `allStored` waits for it too. */
+  close(): Promise<void> {
     this.closed = true;
     this.flush();
-    while (this.open.size > 0) await Promise.allSettled([...this.open]);
+    const rest = async () => {
+      while (this.open.size > 0) await Promise.allSettled([...this.open]);
+    };
+    const stored = rest();
+    closing = Promise.all([closing, stored]);
+    return stored;
   }
 
   /** True while the phone refuses to store something. It is tried again and again. */
@@ -478,8 +611,9 @@ export class Keeper implements CopyReceiver {
   private async write(changes: Change[]) {
     const batches = this.waiting;
     this.waiting = [];
+    const fresh = [...this.fresh];
     const all = new Map<string, unknown>([
-      ...(this.fresh ? [[latestName, this.fresh] as Change] : []),
+      ...fresh,
       ...batches.map(({ name, actions }): Change => [name, actions]),
       ...changes,
     ]);
@@ -497,20 +631,26 @@ export class Keeper implements CopyReceiver {
       this.storingActions -= batches.length;
     }
     this.problem = '';
-    this.fresh = null;
+    // What changed again meanwhile still has to be stored.
+    for (const [name, value] of fresh) if (this.fresh.get(name) === value) this.fresh.delete(name);
+    const mine = folder(this.latest!.id);
     for (const [name, value] of all) {
       if (value === null) this.names.delete(name);
-      else if (name !== latestName) this.names.add(name);
+      else if (name.startsWith(mine)) this.names.add(name);
     }
     this.slowestWrite = Math.max(this.slowestWrite, this.now() - start);
   }
 
-  /** Clears what is left of older sheets. */
+  /** Clears away the other loose sheets. Every other page stays. */
   private async tidy() {
-    const mine = folder(this.latest!.id);
     try {
-      const names = [...(await this.files.names(root)), ...(await this.files.names(oldRoot))];
-      const old = names.filter((name) => name !== latestName && !name.startsWith(mine));
+      const loose = (await this.files.names(looseRoot)).filter((name) => name !== looseName(this.latest!.id));
+      const ids = loose.map((name) => name.slice(looseRoot.length));
+      const parts = await Promise.all(ids.map((id) => this.files.names(folder(id))));
+      const old = [
+        ...loose, ...parts.flat(), ...ids.flatMap((id) => [noteName(id), aboutName(id), pictureName(id)]),
+        ...(await this.files.names(oldRoot)),
+      ];
       if (old.length > 0) await this.files.write(new Map(old.map((name) => [name, null])));
     } catch {
       // Only takes room. The next sheet tries again.

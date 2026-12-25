@@ -376,7 +376,7 @@ describe('the lab', () => {
     await page.close();
   });
 
-  it('offers new paper when the stored painting cannot be opened, and only after two taps', async () => {
+  it('offers new paper when the stored painting cannot be opened, and keeps the old one', async () => {
     const page = await browser.open('engineModule', 'engine/index.ts');
     await page.setViewportSize({ width: 470, height: 678 });
     const lab = new URL('lab/index.html', page.url()).href;
@@ -390,13 +390,17 @@ describe('the lab', () => {
             const opening = indexedDB.open('field-book');
             opening.onsuccess = () => {
               const store = opening.result.transaction('files', 'readwrite').objectStore('files');
-              const reading = store.get('painting/latest');
-              reading.onsuccess = () => {
+              const desk = store.get('painting/latest');
+              desk.onsuccess = () => {
+               const name = `page/${desk.result.id}/note`;
+               const reading = store.get(name);
+               reading.onsuccess = () => {
                 const copies = [{ number: 1, state: { format: 99 }, pieces: [] }];
-                store.put({ ...reading.result, copies }, 'painting/latest').onsuccess = () => {
+                store.put({ ...reading.result, copies }, name).onsuccess = () => {
                   opening.result.close();
                   resolve(reading.result.id);
                 };
+               };
               };
             };
           }),
@@ -405,8 +409,6 @@ describe('the lab', () => {
     await page.goto(lab);
     await until(page, 'newer version', '[role=alert]');
     await page.getByRole('button', { name: 'Start on new paper' }).click();
-    expect(await page.locator('[role=alert]').innerText()).toContain('newer version');
-    await page.getByRole('button', { name: 'Yes, replace my painting' }).click();
     await until(page, 'Dry. Saved', '.lab-status');
     expect(await page.locator('[role=alert]').count()).toBe(0);
     await page.close();

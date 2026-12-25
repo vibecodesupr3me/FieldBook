@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Action, EngineState, Piece, Replay } from '../src/engine';
 import { engineVersion } from '../src/engine/recording';
-import { Keeper, openLast, openRecording, type Sheet } from '../src/ui/keeper';
+import { allStored, Keeper, openLast, openRecording, type Sheet } from '../src/ui/keeper';
+import { listPages, putOnDesk, readPicture } from '../src/ui/pages';
 
 const sheet: Sheet = { width: 200, height: 150, paper: 'rough' };
 
@@ -19,9 +20,23 @@ const memory = () => {
     read: async (name: string) => kept.get(name),
     names: async (start: string) => [...kept.keys()].filter((name) => name.startsWith(start)),
     protect: async () => true,
+    used: async () => null,
   };
   return { kept, files, state };
 };
+
+/** The only note there was until version 29, of the page that is on the desk now. */
+function asBefore30(kept: Map<string, unknown>) {
+  const { id } = kept.get('painting/latest') as { id: string };
+  const note = structuredClone(kept.get(`page/${id}/note`)) as {
+    id: string; recording?: unknown; copies: { size?: unknown }[];
+  };
+  for (const name of [...kept.keys()]) if (/^(page|loose)\//.test(name)) kept.delete(name);
+  kept.set('painting/latest', note);
+  return note;
+}
+/** As when the app starts: nothing is known of these files yet. */
+const anew = (files: ReturnType<typeof memory>['files']) => ({ ...files });
 
 type Listed = Omit<Piece, 'parts'>;
 const piece = ({ layer, index, version }: Listed): Piece => ({
@@ -34,6 +49,10 @@ const end = (step: number): Action => ({ step, kind: 'end' });
 const first = { x: 1, y: 2, tilt: 0, azimuth: 0, speed: 3, time: 0 };
 const brush = { tool: 'water' as const, size: 9, mix: [], water: 1, load: 0 };
 const begin = (step: number, moment: number): Action => ({ step, kind: 'begin', moment, brush, first });
+const beginWith = (step: number, paintId: string, x = 0, y = 0): Action => ({
+  step, kind: 'begin', first: { ...first, x, y },
+  brush: { ...brush, tool: 'brush', size: 20, mix: [{ paintId, amount: 1 }] },
+});
 const jump = (step: number, to: number, moment: number): Action => ({ step, kind: 'jump', to, moment });
 /** The keeper stores this without looking at it. */
 const stateAt = (steps: number) => ({ steps }) as EngineState;
@@ -248,15 +267,13 @@ describe('keeping a painting', () => {
   });
 
   it('goes on with a painting on a larger sheet, and stores all of it anew', async () => {
-    const { files } = memory();
+    const { kept, files } = memory();
     const first = await newKeeper(files);
     await copy(first, 10, [1], [[5, 1], [7, 2]]);
     first.did(begin(20, 1));
     await first.close();
     // As versions 22 and 23 wrote it: the size only once, with the sheet.
-    const latest = (await files.read('painting/latest')) as { copies: { size?: unknown }[] };
-    for (const each of latest.copies) delete each.size;
-    await files.write(new Map([['painting/latest', latest]]));
+    for (const each of asBefore30(kept).copies) delete each.size;
 
     const larger: Sheet = { ...sheet, height: sheet.height + 256 };
     const { width, height } = sheet;
@@ -318,21 +335,6 @@ describe('keeping a painting', () => {
     const { painting } = (await openLast(files))!;
     expect(painting.state).toBeNull();
     expect(stepsOf(painting.actions)).toEqual([1]);
-  });
-
-  it('a new sheet takes the place of the old one and clears it away', async () => {
-    const { kept, files } = memory();
-    kept.set('copy/abc/dry/1', 'from version 21');
-    const old = await newKeeper(files);
-    await copy(old, 10, [1], [[5, 1]]);
-    await old.close();
-    vi.advanceTimersByTime(5000);
-    await newKeeper(files);
-    await settled();
-    expect([...kept.keys()]).toEqual(['painting/latest']);
-    const { width, height } = sheet;
-    const empty = { size: { width, height }, state: null, pieces: [], actions: [] };
-    expect((await openLast(files))!.painting).toEqual(empty);
   });
 
   it('keeps trying when the phone is full, and loses nothing nor its order', async () => {
@@ -397,18 +399,12 @@ describe('keeping a painting', () => {
     const [stage] = names.filter((name) => name.includes('/replay/pictures/')).map((name) => kept.get(name));
     expect(stage).toMatchObject({ step: 400, width: 9, height: 8, type: 'image/jpeg', at: 1_000_000 });
     expect(new TextDecoder().decode((stage as { bytes: ArrayBuffer }).bytes)).toBe('a picture');
-
-    // It goes together with the painting.
-    await vi.advanceTimersByTimeAsync(1);
-    keeper = await newKeeper(files);
-    expect([...kept.keys()].filter((name) => name.includes('/replay/'))).toEqual([]);
   });
 
   it('records nothing for a painting whose first strokes are gone already', async () => {
     const { kept, files } = memory();
     let keeper = await newKeeper(files);
-    const latest = kept.get('painting/latest') as { recording?: unknown };
-    delete latest.recording; // as before version 25
+    delete asBefore30(kept).recording; // as before version 25
     keeper = new Keeper(files);
     keeper.resume((await openLast(files))!, sheet);
     expect(keeper.recorded).toBe(false);
@@ -429,5 +425,227 @@ describe('keeping a painting', () => {
     keeper.did(end(3));
     await keeper.close();
     expect(stepsOf((await openLast(files))!.painting.actions)).toEqual([3]);
+  });
+});
+
+describe('many pages', () => {
+  const page = async (files: ReturnType<typeof memory>['files'], ...actions: Action[]) => {
+    await vi.advanceTimersByTimeAsync(60_000);
+    const keeper = await newKeeper(files);
+    for (const action of actions) keeper.did(action);
+    return keeper;
+  };
+  const idOf = (kept: Map<string, unknown>) => (kept.get('painting/latest') as { id: string }).id;
+  const of = (kept: Map<string, unknown>, id: string) => [...kept].filter(([name]) => name.includes(`/${id}`));
+
+  it('never takes a painted page away when another sheet starts, and opens each one again', async () => {
+    const { kept, files } = memory();
+    kept.set('copy/abc/dry/1', 'from version 21');
+    const one = await page(files, beginWith(1, 'teal'));
+    await copy(one, 10, [1], [[5, 1]]);
+    one.did(end(11));
+    await one.close();
+    const first = idOf(kept);
+    const before = structuredClone(of(kept, first));
+    const two = await page(files, beginWith(1, 'coral'), end(2));
+    await two.close();
+    const second = idOf(kept);
+    expect(second).not.toBe(first);
+    expect(of(kept, first)).toEqual(before);
+    expect(kept.has('copy/abc/dry/1')).toBe(false);
+    expect((await listPages(files)).map(({ id }) => id)).toEqual([second, first]);
+
+    await putOnDesk(files, first);
+    const opened = (await openLast(files))!;
+    expect(opened.painting.state).toEqual({ steps: 10 });
+    expect(stepsOf(opened.painting.actions)).toEqual([11]);
+    const again = new Keeper(files);
+    again.resume(opened, sheet);
+    again.did(begin(20, 2));
+    await copy(again, 400, [1], [[5, 2]]);
+    await again.close();
+    expect((await openRecording(files))!.actions).toHaveLength(3);
+    await putOnDesk(files, second);
+    expect(stepsOf((await openLast(files))!.painting.actions)).toEqual([1, 2]);
+    expect(await stateOf(files)).toBe(0);
+  });
+
+  it('takes away a sheet nobody painted on, and lists it never', async () => {
+    const { kept, files } = memory();
+    const empty = await page(files, { step: 1, kind: 'drying', multiplier: 2 });
+    await copy(empty, 10, [], []);
+    await empty.close();
+    const id = idOf(kept);
+    expect(empty.loose).toBe(true);
+    expect(await listPages(files)).toEqual([]);
+    expect((await openLast(files))!.loose).toBe(true); // still there after closing the app
+    const water = await page(files, begin(1, 1), end(2)); // only water counts too
+    await water.close();
+    expect(of(kept, id)).toEqual([]);
+    expect(await listPages(files)).toHaveLength(1);
+    await (await page(files)).close();
+    expect(await listPages(files)).toHaveLength(1);
+  });
+
+  it('takes away a demo, unless the person painted on it', async () => {
+    const { kept, files } = memory();
+    const demo = async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+      const keeper = new Keeper(files);
+      keeper.startNew(sheet, true);
+      keeper.did(beginWith(1, 'teal'));
+      keeper.did(end(2));
+      await copy(keeper, 10, [1], [[5, 1]]);
+      return keeper;
+    };
+    await (await demo()).close();
+    const gone = idOf(kept);
+    expect(await listPages(files)).toEqual([]);
+    const mine = await demo();
+    expect(of(kept, gone)).toEqual([]);
+    mine.did(beginWith(20, 'coral'));
+    mine.byHand();
+    mine.did(end(21));
+    await mine.close();
+    await (await page(files)).close();
+    expect(await listPages(files)).toMatchObject([{ used: { teal: 1, coral: 1 } }]);
+
+    // Also when it was closed in between.
+    await (await demo()).close();
+    const later = new Keeper(files);
+    later.resume((await openLast(files))!, sheet);
+    later.did(beginWith(30, 'rose'));
+    await later.close();
+    await (await page(files)).close();
+    expect(await listPages(files)).toHaveLength(2);
+  });
+
+  it('keeps a page whose first stroke came while the phone was full', async () => {
+    const { files, state } = memory();
+    state.full = true;
+    const keeper = await page(files, beginWith(1, 'teal'), end(2));
+    await vi.advanceTimersByTimeAsync(600);
+    expect(keeper.failing).toBe(true);
+    await expect(keeper.rename('Pear')).rejects.toThrow('full');
+    state.full = false;
+    await vi.advanceTimersByTimeAsync(600);
+    expect(keeper.failing).toBe(false);
+    await (await page(files)).close();
+    expect(await listPages(files)).toMatchObject([{ name: 'Pear', used: { teal: 1 } }]);
+  });
+
+  it('keeps the name, the colors, where the paint is, and a picture', async () => {
+    const { files } = memory();
+    const keeper = await page(files, beginWith(1, 'teal', 10, 20), end(2), begin(3, 2), end(4));
+    keeper.did(beginWith(5, 'coral', -50, 30));
+    keeper.did({ step: 6, kind: 'add', samples: [{ ...first, x: -80, y: 90 }] });
+    // Named while a copy is on its way.
+    keeper.begin({ pieces: listed([1], []), state: stateAt(400) });
+    const named = keeper.rename('Two lemons');
+    await keeper.keep(piece({ layer: 'wet', index: 1, version: 0 }));
+    await keeper.end();
+    await named;
+    keeper.did(beginWith(401, 'coral'));
+    await keeper.keepPicture({ file: new Blob(['small'], { type: 'image/jpeg' }), width: 5, height: 5, step: 1 });
+    await keeper.close();
+    const [found] = await listPages(files);
+    expect(found).toEqual({
+      id: expect.any(String), started: keeper.started, name: 'Two lemons', used: { teal: 1, coral: 2 },
+      box: { left: -90, top: -10, right: 20, bottom: 100 },
+    });
+    expect(found!.started).toBe(1_060_000);
+    const kept = (await readPicture(files, found!.id))!;
+    expect([kept.type, await kept.text()]).toEqual(['image/jpeg', 'small']);
+    expect(await stateOf(files)).toBe(400);
+    // Goes on from there after it was closed.
+    const again = new Keeper(files);
+    again.resume((await openLast(files))!, sheet);
+    expect(again.about.name).toBe('Two lemons');
+    again.did(beginWith(500, 'teal', 200, 0));
+    await again.close();
+    expect(await listPages(files)).toMatchObject([{ name: 'Two lemons', used: { teal: 2, coral: 2 }, box: { right: 210 } }]);
+  });
+
+  it('waits for a page that is still being stored', async () => {
+    const { files } = memory();
+    const slow = {
+      ...files,
+      write: async (changes: ReadonlyMap<string, unknown>) => {
+        await new Promise((done) => setTimeout(done, 3000));
+        await files.write(changes);
+      },
+    };
+    const keeper = new Keeper(slow);
+    keeper.startNew(sheet);
+    keeper.did(beginWith(1, 'teal'));
+    void keeper.close();
+    const pages = allStored(files).then(() => listPages(files));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await pages).toHaveLength(1);
+  });
+
+  it('makes the painting of version 29 a page, before a new sheet can take its place', async () => {
+    const { kept, files, state } = memory();
+    const old = await page(files, beginWith(1, 'teal', 100, 0), end(2));
+    await copy(old, 10, [1], [[5, 1]]);
+    old.did(beginWith(20, 'coral'));
+    await copy(old, 400, [1], [[5, 2]]);
+    for (const text of ['first', 'newest']) {
+      await old.keepStage({ file: new Blob([text], { type: 'image/jpeg' }), width: 9, height: 8, step: 400 });
+    }
+    old.did(end(401));
+    await old.close();
+    const { id } = asBefore30(kept);
+
+    // All or nothing, so it is still the painting it was when the phone is full.
+    const before = structuredClone([...kept]);
+    state.full = true;
+    await expect(openLast(anew(files))).rejects.toThrow('full');
+    expect([...kept]).toEqual(before);
+    state.full = false;
+
+    const now = anew(files);
+    await allStored(now);
+    expect(await listPages(now)).toEqual([{
+      id, started: 1_060_000, name: '', used: { teal: 1, coral: 1 },
+      box: { left: -10, top: -10, right: 110, bottom: 10 },
+    }]);
+    expect(await (await readPicture(now, id))!.text()).toBe('newest');
+    await (await page(now, begin(1, 1))).close();
+    await putOnDesk(now, id);
+    const { painting, bad } = (await openLast(now))!;
+    expect([bad, painting.state, stepsOf(painting.actions)]).toEqual([0, { steps: 400 }, [401]]);
+  });
+
+  it('does not list an old sheet without a stroke, but one that it knows little about', async () => {
+    const empty = memory();
+    await (await page(empty.files)).close();
+    asBefore30(empty.kept);
+    await allStored(anew(empty.files));
+    expect(await listPages(empty.files)).toEqual([]);
+
+    const old = memory();
+    await (await page(old.files)).close();
+    delete asBefore30(old.kept).recording;
+    await allStored(anew(old.files));
+    const all = { left: -100, top: -75, right: 100, bottom: 75 };
+    expect(await listPages(old.files)).toMatchObject([{ name: '', used: {}, box: all }]);
+  });
+
+  it('opens the old painting even when its recording is damaged', async () => {
+    const { kept, files } = memory();
+    const old = await page(files, beginWith(1, 'teal'), end(2));
+    await copy(old, 10, [1], []);
+    old.did(begin(20, 2));
+    await copy(old, 400, [1], []);
+    old.did(begin(410, 3));
+    await copy(old, 800, [1], []);
+    await old.close();
+    asBefore30(kept);
+    const stretch = [...kept.keys()].find((name) => name.includes('/replay/strokes/'))!;
+    kept.set(stretch, { nonsense: true });
+    const now = anew(files);
+    expect((await openLast(now))!.painting.state).toEqual({ steps: 800 });
+    expect(await listPages(now)).toHaveLength(1);
   });
 });

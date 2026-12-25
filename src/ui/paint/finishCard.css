@@ -1,0 +1,76 @@
+/* Sizes are from design/phase-2. */
+.finish {
+  position: fixed;
+  inset: 0;
+  overflow: hidden auto;
+  padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+    max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+}
+
+.finish form {
+  padding: 16px;
+  border-radius: 26px;
+  display: grid;
+  gap: 14px;
+  background: var(--background);
+  box-shadow: 0 10px 40px #2a223033;
+}
+
+.finish header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.finish h1 {
+  font-size: 34px;
+}
+
+.finish-back {
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 24px;
+  display: grid;
+  place-items: center;
+  color: inherit;
+  background: #fff;
+}
+
+.finish label {
+  display: grid;
+  gap: 6px;
+}
+
+.finish input {
+  width: 100%;
+  height: 56px;
+  padding: 0 18px;
+  border: 2px solid var(--ink);
+  border-radius: 18px;
+  outline: 0;
+  font-size: 30px;
+  color: inherit;
+  caret-color: var(--action);
+  background: #fff;
+}
+
+.finish .pill.main {
+  font-size: 17px;
+}
+
+/* Beside the fold. */
+@media (min-width: 560px) and (orientation: landscape) {
+  .finish {
+    padding-left: calc(50% + 13.5px);
+  }
+}
+
+@media (min-width: 560px) and (orientation: portrait) {
+  .finish form {
+    width: 420px;
+    max-width: 100%;
+    margin: 0 auto;
+  }
+}

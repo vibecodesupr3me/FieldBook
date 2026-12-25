@@ -36,6 +36,7 @@ function makeTools(sheet: { width: number; height: number; paper: 'cold' }) {
     read: async (name: string) => structuredClone(stored.get(name)),
     names: async (start: string) => [...stored.keys()].filter((name) => name.startsWith(start)),
     protect: async () => true,
+      used: async () => null,
   });
 
   /** Opens the painting in the storage, or starts one, as the lab does. */
