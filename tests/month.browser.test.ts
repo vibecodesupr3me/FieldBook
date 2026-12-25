@@ -211,7 +211,7 @@ describe('finishing a page, and the month', () => {
     await page.close();
   });
 
-  it('never erases a page for a new one, whatever starts it, also in the lab', async () => {
+  it('never erases a page by itself, whatever is started, also in the lab', async () => {
     const { page, errors, address } = await start();
     await newPage(page, 'Just paint');
     await paintIn(page, 'Teal');
@@ -316,6 +316,133 @@ describe('finishing a page, and the month', () => {
     await back(page);
     await painted(page, 'teal');
     expect(await onDesk(page)).toBe(first);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  it('throws away the pages that were ticked, not one more, and only when the person leaves', async () => {
+    const { page, errors, address } = await start();
+    await newPage(page, 'Just paint');
+    await paintIn(page, 'Teal');
+    await finish(page, 'Sea');
+    await fill(page, ['2026-12-03T10:00', '2026-12-05T10:00', '2026-12-07T10:00', '2026-12-08T10:00']);
+    await setDate(page, '2026-12-19T16:00');
+    await newPage(page, 'New page');
+    await paintIn(page, 'Coral');
+    await finish(page, 'Sunset');
+    const river = (day: number) => `${day} December, A walk along the river`;
+    const all = [river(3), river(5), river(7), '8 December, no name', '19 December, 2 pages'];
+    expect(await listed(page, 5)).toEqual(all);
+    const before = await stored(page);
+    const sunset = await onDesk(page);
+    const tile = (name: string) => button(page, name);
+    const ticks = () => page.locator('.month-page[aria-pressed=true]').count();
+    const choose = async (...names: string[]) => {
+      await button(page, 'Throw pages away').click();
+      for (const name of names) await tile(name).click();
+    };
+    const told = page.locator('.month-away p');
+
+    // Each page has a place of its own. The arrow leaves everything as it was.
+    await choose();
+    expect(await listed(page, 6)).toEqual([...all.slice(0, 4), '19 December, Sunset', '19 December, Sea']);
+    expect(await button(page, 'Throw away').isEnabled()).toBe(false);
+    await tile('19 December, Sea').click();
+    await tile(river(3)).click();
+    await button(page, 'Throw away 2 pages').waitFor();
+    await tile('19 December, Sea').click();
+    await button(page, 'Throw away 1 page').waitFor();
+    await button(page, 'Back to the month').click();
+    expect(await listed(page, 5)).toEqual(all);
+    await choose();
+    expect(await ticks()).toBe(0);
+
+    // Hidden at first, in two goes, and brought back.
+    await tile('19 December, Sunset').click();
+    await tile(river(3)).click();
+    await button(page, 'Throw away 2 pages').click();
+    expect(await listed(page, 4)).toEqual([...all.slice(1, 4), '19 December, Sea']);
+    expect(await told.innerText()).toBe('2 pages thrown away');
+    await choose(river(5));
+    await button(page, 'Throw away 1 page').click();
+    expect(await told.innerText()).toBe('3 pages thrown away');
+    expect(await listed(page, 3)).toEqual([...all.slice(2, 4), '19 December, Sea']);
+    expect(await stored(page)).toEqual(before);
+    await button(page, 'Bring back').click();
+    expect(await listed(page, 5)).toEqual(all);
+    expect(await told.count()).toBe(0);
+
+    // They come back too when the phone closes the app before the person left the month.
+    await choose('19 December, Sunset', river(3));
+    await button(page, 'Throw away 2 pages').click();
+    await page.goto('about:blank');
+    await page.goto(address);
+    expect(await listed(page, 5)).toEqual(all);
+    expect(await stored(page)).toEqual(before);
+
+    // When the phone fails halfway, all of them stay.
+    await choose('19 December, Sunset', river(3));
+    await button(page, 'Throw away 2 pages').click();
+    await page.evaluate(() => {
+      const real = IDBObjectStore.prototype.delete;
+      let calls = 0;
+      IDBObjectStore.prototype.delete = function (...given) {
+        calls += 1;
+        if (calls > 3) throw new DOMException('no', 'UnknownError');
+        return real.apply(this, given);
+      };
+      Object.assign(window, { heal: () => (IDBObjectStore.prototype.delete = real), calls: () => calls });
+    });
+    await button(page, 'Home').click();
+    await button(page, 'Keep painting').waitFor();
+    expect(await page.evaluate('calls()')).toBe(5); // three were gone already, and it tried once more
+    await page.evaluate('heal()');
+    expect(await stored(page)).toEqual(before);
+    await button(page, 'All pages').click();
+    expect(await listed(page, 5)).toEqual(all);
+
+    // Now for good. Sunset lay on the desk, so there is nothing to go on with.
+    await choose('19 December, Sunset', river(3));
+    await button(page, 'Throw away 2 pages').click();
+    await button(page, 'Home').click();
+    await button(page, 'All pages').waitFor();
+    await page.waitForTimeout(300);
+    expect(await button(page, 'Keep painting').count()).toBe(0);
+    const third = Object.keys(before).find((id) => new Date(parseInt(id, 36)).getDate() === 3)!;
+    const { [sunset]: _, [third]: __, ...rest } = before;
+    expect(Object.keys(rest)).toHaveLength(4);
+    expect(await stored(page)).toEqual(rest);
+    const left = (await page.evaluate(
+      `import('/FieldBook/src/platform/index.ts').then(({ platform: { files } }) => files.names(''))`,
+    )) as string[];
+    expect(left.filter((name) => name.includes(sunset) || name.includes(third) || name === 'painting/latest')).toEqual([]);
+
+    // Leaving through another page, and through a new one.
+    await button(page, 'All pages').click();
+    await listed(page, 4);
+    await choose(river(5));
+    await button(page, 'Throw away 1 page').click();
+    // From the tap on, "Bring back" would come too late.
+    const locked = await page.evaluate(async () => {
+      document.querySelector<HTMLElement>('[aria-label="19 December, Sea"]')!.click();
+      await new Promise((done) => setTimeout(done));
+      return document.querySelector<HTMLElement>('.month-away')!.inert;
+    });
+    expect(locked).toBe(true);
+    await back(page);
+    expect((await painted(page, 'teal')).coral).toBe(0);
+    await leave(page, 'All pages');
+    expect(await listed(page, 3)).toEqual([...all.slice(2, 4), '19 December, Sea']);
+    await choose(river(7), '8 December, no name', '19 December, Sea');
+    await button(page, 'Throw away 3 pages').click();
+    expect(await listed(page, 0)).toEqual([]);
+    expect(await page.locator('.month-pages').innerText()).toBe('No pages in December yet.');
+    expect(await button(page, 'Throw pages away').count()).toBe(0);
+    await newPage(page, 'New page');
+    expect(Object.keys(await stored(page))).toEqual([await onDesk(page)]);
+    await paintIn(page, 'Teal');
+    await finish(page, 'Again');
+    expect(await listed(page, 1)).toEqual(['19 December, Again']);
     expect(errors).toEqual([]);
     await page.close();
   });
@@ -474,7 +601,7 @@ describe('finishing a page, and the month', () => {
     await fill(page, ['2026-12-02T10:00']);
     await page.reload();
     await listed(page, 1);
-    await look(5, 'no list'); // so few that nothing has to scroll
+    await look(6, 'no list'); // so few that nothing has to scroll
     const twoDigits = (day: number) => String(day).padStart(2, '0');
     await fill(page, [
       ...Array.from({ length: 31 }, (_, day) => `2026-12-${twoDigits(day + 1)}T11:00`),
@@ -482,8 +609,17 @@ describe('finishing a page, and the month', () => {
     ]);
     await page.reload();
     expect(await listed(page, 31)).toHaveLength(31);
-    await look(4 + 31);
+    await look(5 + 31);
     await reach('.month-pages', '.month-colors');
+    await button(page, 'Throw pages away').click();
+    await look(2 + 34);
+    for (const place of [2, 3]) await page.locator('.month-page').nth(place).click();
+    await look(2 + 34);
+    await reach('.month-pages', '.month-pages button:last-of-type');
+    await button(page, 'Throw away 2 pages').click();
+    await look(6 + 31);
+    await reach('.month-pages', '.month-colors');
+    await button(page, 'Bring back').click();
     await button(page, '2 December, 4 pages').click();
     await look(1 + 4);
     await reach('.day-pages', '.day-pages');
@@ -494,7 +630,13 @@ describe('finishing a page, and the month', () => {
     await listed(page, 31);
     await button(page, 'The month before').click();
     expect(await page.locator('h1').innerText()).toBe('September 2025');
-    await look(5, 'no list');
+    await look(6, 'no list');
+    await button(page, 'Throw pages away').click();
+    await page.locator('.month-page').click();
+    await look(2 + 1, 'no list');
+    await button(page, 'Throw away 1 page').click();
+    await look(5, 'no list'); // an empty month, and the way back
+    await button(page, 'Bring back').click();
     await newPage(page, 'New page');
     await paintIn(page, 'Teal');
     await button(page, 'Finish').click();

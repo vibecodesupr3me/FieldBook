@@ -6,18 +6,24 @@
 /* The closed phone: all of it scrolls, between the title and the button. Sizes are from
    design/phase-2. */
 .month,
+.month-away,
 .day {
   --right: max(14px, env(safe-area-inset-right));
   --bottom: max(14px, env(safe-area-inset-bottom));
   --left: max(14px, env(safe-area-inset-left));
   position: fixed;
-  inset: 0;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
 
+.month,
+.day {
+  inset: 0;
+}
+
 .month {
+  --told: 0px;
   overflow: hidden auto;
   overscroll-behavior: contain;
   display: flex;
@@ -29,7 +35,7 @@
   flex: none;
 }
 
-:is(.month, .day) button {
+:is(.month, .month-away, .day) button {
   border: 0;
   padding: 0;
   font: inherit;
@@ -79,6 +85,15 @@ button:where(:is(.month, .day) :not(.main)) {
   font: 500 14px/1 Figtree, sans-serif;
 }
 
+/* In the place of the month's name while pages are chosen to be thrown away. */
+.month-ask {
+  flex: 1;
+}
+
+.month-ask h1 {
+  font-size: 32px;
+}
+
 .month-turn {
   display: flex;
 }
@@ -110,7 +125,7 @@ button:where(:is(.month, .day) :not(.main)) {
 .month-page {
   position: relative;
   min-width: 0;
-  scroll-margin: 88px 0 110px;
+  scroll-margin: 88px 0 calc(110px + var(--told, 0px));
   display: grid;
   gap: 5px;
   text-align: left;
@@ -137,6 +152,28 @@ button:where(:is(.month, .day) :not(.main)) {
   font-weight: 700;
   color: #fff;
   background: var(--ink);
+}
+
+.month-tick {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: #ffffffd9; /* so it shows on a dark painting too */
+}
+
+[aria-pressed='true'] > .month-tick {
+  background: var(--ink);
+}
+
+[aria-pressed='true'] > .month-picture {
+  opacity: 0.35;
 }
 
 .month-name {
@@ -177,15 +214,65 @@ button:where(:is(.month, .day) :not(.main)) {
   position: sticky;
   bottom: 0;
   margin-top: auto;
-  padding: 24px var(--right) var(--bottom) var(--left);
+  padding: calc(24px + var(--told)) var(--right) var(--bottom) var(--left);
+  display: flex;
+  gap: 8px;
   background: linear-gradient(#fcfbf800, var(--paper) 30%);
   pointer-events: none;
 }
 
 .month-new button {
-  width: 100%;
-  font-size: 17px;
   pointer-events: auto;
+}
+
+.month-new .main {
+  flex: 1;
+  font-size: 17px;
+}
+
+.month-new .main:disabled {
+  opacity: 0.4;
+}
+
+.month .month-bin {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border-radius: 26px;
+  display: grid;
+  place-items: center;
+  background: var(--light);
+}
+
+/* "2 pages thrown away", 10 above New page. The rest makes room for it. */
+.month-away {
+  left: var(--left);
+  right: var(--right);
+  bottom: calc(var(--bottom) + 62px);
+  height: 60px;
+  padding: 0 8px 0 18px;
+  border-radius: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  line-height: 1.2;
+  color: #fff;
+  background: var(--ink);
+}
+
+.month-away button {
+  flex: none;
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 22px;
+  font-weight: 700;
+  color: inherit;
+  background: #ffffff26;
+}
+
+.telling {
+  --told: 70px;
 }
 
 /* All pages of one day. */
@@ -252,6 +339,10 @@ button:where(:is(.month, .day) :not(.main)) {
     margin-right: 100px; /* so the title goes to the next line */
   }
 
+  .month-ask {
+    flex-basis: 100%;
+  }
+
   .month-turn {
     margin-right: -11px;
   }
@@ -284,9 +375,20 @@ button:where(:is(.month, .day) :not(.main)) {
   }
 
   .month-new {
-    padding-top: 0;
+    padding-top: var(--told);
     grid-row: 3;
     background: none;
+  }
+
+  .month .month-bin {
+    background: #fff;
+  }
+
+  /* As wide as New page and the bin. */
+  .month-away {
+    left: max(24px, env(safe-area-inset-left));
+    right: auto;
+    width: calc(326px - 24px - max(24px, env(safe-area-inset-left)));
   }
 
   .day {
@@ -304,6 +406,7 @@ button:where(:is(.month, .day) :not(.main)) {
     --right: max(24px, env(safe-area-inset-right));
     --head: calc(76px + env(safe-area-inset-top));
     --gap: 16px;
+    --buttons: 188px; /* New page and the bin */
     container-type: size; /* 100cqh is its real height. Safari's 100vh may not be. */
     scroll-snap-type: y mandatory;
   }
@@ -321,18 +424,38 @@ button:where(:is(.month, .day) :not(.main)) {
     top: 0;
     z-index: 2;
     align-self: flex-end;
+    align-items: flex-start;
     height: var(--head);
     margin: 0 0 calc(-1 * var(--head));
     padding: calc(12px + env(safe-area-inset-top)) var(--right) 0 0;
     background: none;
   }
 
-  .month-new button {
+  .month-new .main {
+    flex: none;
     width: 128px;
   }
 
+  .month .month-bin {
+    order: -1;
+    background: #fff;
+  }
+
   .month-head {
-    padding-right: calc(var(--right) + 128px + 10px);
+    padding-right: calc(var(--right) + var(--buttons) + 10px);
+  }
+
+  .choosing .month-new .main {
+    width: var(--buttons);
+  }
+
+  /* Below the fold, in the middle. */
+  .month-away {
+    left: 0;
+    right: 0;
+    bottom: var(--bottom);
+    width: 420px;
+    margin: 0 auto;
   }
 
   .month-pages {
@@ -368,8 +491,9 @@ button:where(:is(.month, .day) :not(.main)) {
   .month::after {
     content: '';
     flex: none;
-    --rest: calc(100cqh - var(--head) - var(--above) + var(--gap) - var(--bottom));
-    height: calc(var(--bottom) + mod(var(--rest), var(--step)));
+    --below: calc(var(--bottom) + var(--told)); /* kept free after the last row */
+    --rest: calc(100cqh - var(--head) - var(--above) + var(--gap) - var(--below));
+    height: calc(var(--below) + mod(var(--rest), var(--step)));
   }
 
   /* Below the fold, 14 from it. */

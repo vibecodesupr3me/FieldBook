@@ -18,12 +18,14 @@ They fit the real phone: 466 x 678 closed, 951 x 669 or 951 x 587 open, 669 x 86
 
 Pictures that end in `-short` show the height of 587, which the phone sometimes gives after returning from another app.
 
-## Throwing a page away: not approved yet
+## Throwing a page away
 
-The owner asked for it after version 31. Two proposals, and the owner chooses:
+The owner asked for it after version 31 and chose A ("I like A"). Built in version 32.
 
-- **A, in the month (suggested)**, `away-a-*`: a bin beside New page. A tap on it, and then on every page that should go; the button at the end says how many. While choosing, several pages of one day each have a place of their own, so none goes unseen. Afterwards "Bring back" stays until the person leaves the month. Only then are the pages gone for good. The bin is hidden while the month has no pages.
-- **B, on the card of Finish**, `away-b-*`: a bin on the card, then a question. One page at a time, and each has to be opened first. Nothing can be brought back.
+- **A, in the month**, `away-a-*`: a bin beside New page. A tap on it, and then on every page that should go; the button at the end says how many. While choosing, several pages of one day each have a place of their own, so none goes unseen. Afterwards "Bring back" stays until the person leaves the month. Only then are the pages gone for good. The bin is hidden while the month has no pages.
+- B, not chosen, `away-b-*`: a bin on the card of Finish, then a question. One page at a time, and nothing can be brought back.
+
+On the open phone, "2 pages thrown away" takes two lines beside "Bring back", above New page in the left column. Held upright, the bar lies below the fold, in the middle. There is no picture of these two.
 
 Not drawn yet: where the taped picture and the backup file go. Show those before step 6.
 

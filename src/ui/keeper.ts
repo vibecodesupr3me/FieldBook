@@ -11,8 +11,8 @@
 // For the replay, every stroke and setting since the first one stays too. Once the copies no
 // longer need them, they are packed tightly and put away.
 //
-// Every painting is a page of its own and stays. Only a loose one is taken away when another
-// sheet comes: one without a single stroke, or a demo from the lab.
+// Every painting is a page of its own and stays, until the person throws it away. Only a loose one
+// is taken away when another sheet comes: one without a single stroke, or a demo from the lab.
 import {
   pack, pathOf, unpack, type Action, type CopyReceiver, type EngineState, type Packed, type PaperKind,
   type Picture, type Piece, type SavedPainting,
@@ -175,6 +175,24 @@ export async function allStored(files: Files): Promise<void> {
     moves.delete(files); // the next one tries again
     throw error;
   });
+}
+
+/** The names of everything that is stored of these pages. */
+async function namesOf(files: Files, ids: readonly string[]): Promise<string[]> {
+  const parts = await Promise.all(ids.map((id) => files.names(folder(id))));
+  return [...parts.flat(), ...ids.flatMap((id) => [noteName(id), aboutName(id), pictureName(id), looseName(id)])];
+}
+
+/**
+ * Takes these pages away for good, all of them or none. Only for what the person chose. Do not put
+ * a page on the desk while this runs, because it clears the desk when one of these lies there.
+ */
+export async function throwAway(files: Files, ids: readonly string[]): Promise<void> {
+  await allStored(files);
+  const changes = new Map((await namesOf(files, ids)).map((name) => [name, null]));
+  const desk = (await files.read(deskName)) as { id: string } | undefined;
+  if (desk && ids.includes(desk.id)) changes.set(deskName, null);
+  await files.write(changes);
 }
 
 /** Until version 29 there was one painting. It becomes the first page, all of it or nothing. */
@@ -646,11 +664,7 @@ export class Keeper implements CopyReceiver {
     try {
       const loose = (await this.files.names(looseRoot)).filter((name) => name !== looseName(this.latest!.id));
       const ids = loose.map((name) => name.slice(looseRoot.length));
-      const parts = await Promise.all(ids.map((id) => this.files.names(folder(id))));
-      const old = [
-        ...loose, ...parts.flat(), ...ids.flatMap((id) => [noteName(id), aboutName(id), pictureName(id)]),
-        ...(await this.files.names(oldRoot)),
-      ];
+      const old = [...(await namesOf(this.files, ids)), ...(await this.files.names(oldRoot))];
       if (old.length > 0) await this.files.write(new Map(old.map((name) => [name, null])));
     } catch {
       // Only takes room. The next sheet tries again.
