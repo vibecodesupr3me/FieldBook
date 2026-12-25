@@ -428,7 +428,7 @@ describe('finishing a page, and the month', () => {
       for (const size of screens) {
         await setScreen(page, size);
         const { buttons, found: more } = await brokenRules(page, size, list);
-        expect(buttons, `${size.width} x ${size.height}`).toBe(count);
+        expect(buttons, `${size.width} x ${size.height}`).toHaveLength(count);
         found.push(...more);
       }
     };

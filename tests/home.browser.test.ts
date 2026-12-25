@@ -205,7 +205,7 @@ describe('Home', () => {
       for (const size of screens) {
         await setScreen(page, size);
         const { buttons, found: more } = await brokenRules(page, size);
-        expect(buttons, `${size.width} x ${size.height}`).toBe(count);
+        expect(buttons, `${size.width} x ${size.height}`).toHaveLength(count);
         found.push(...more);
         // The pictures and what is written over the days.
         const out = await page.evaluate(({ width, height }) => {

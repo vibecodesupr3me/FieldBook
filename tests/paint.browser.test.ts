@@ -131,9 +131,14 @@ describe('the painting screen', () => {
     const look = async (count: (size: typeof closed) => number) => {
       for (const size of screens) {
         await setScreen(page, size);
-        const { buttons, found: more } = await brokenRules(page, size);
-        expect(buttons, `${size.width} x ${size.height}`).toBe(count(size));
-        found.push(...more);
+        // The right buttons come by themselves. How fast depends on the computer: GitHub's was once
+        // without "Wet map" after 300 ms.
+        const buttons = async () => {
+          const { buttons: names } = await brokenRules(page, size);
+          return names.length === count(size) ? 'all' : `${names.length}: ${names.join(', ')}`;
+        };
+        await expect.poll(buttons, { message: `${size.width} x ${size.height}`, timeout: 10_000 }).toBe('all');
+        found.push(...(await brokenRules(page, size)).found);
       }
     };
     const wide = (size: typeof closed) => (size.width > 560 ? 1 : 0); // Wet map
