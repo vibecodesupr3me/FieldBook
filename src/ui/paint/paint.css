@@ -13,6 +13,9 @@
   position: fixed;
   inset: 0;
   overflow: hidden;
+  /* Moves nothing. Without it Safari cuts off what lies over the painting where it thinks the page
+     ends, and sometimes keeps the end from before the phone was opened (docs/BRIEF.md, version 33). */
+  transform: translate(0);
   background: var(--paper);
   touch-action: none;
   user-select: none;

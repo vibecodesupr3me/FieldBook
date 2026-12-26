@@ -47,7 +47,7 @@ Update this section and the current phase at the end of every phase.
 2. Painting, closed and open (06 and 07), saved automatically. Done, passed on the Duo in version 28. Finish is left out until step 4, because no button may do nothing. The painting is the same one as in the lab.
 3. The paint box (08). Done, passed on the Duo in version 29, with the faint eye. It lies over the painting, which stays open below. Upright is a new layout without a picture.
 4. Many pages, Finish with a name, and the month (15). Done, passed on the Duo in version 31 ("Everything worked from the test"), merged and published. One thing was added after that: throwing pages away, layout A (`away-a-*` in `design/phase-2/`), which the owner chose. Done, passed on the Duo in version 32 ("everything worked"), merged and published.
-5. Home (01), with a small way to open the lab, which the owner needs for reports. Built in version 33, on the branch `claude/gallant-lamport-qs000d`: **not confirmed on the Duo yet**.
+5. Home (01), with a small way to open the lab, which the owner needs for reports. Built in version 33, merged and published. On the Duo the tools were cut off at the bottom after unfolding while painting. Version 34 is made against that, on the branch `claude/gallant-lamport-qs000d`: **not confirmed on the Duo yet**.
 6. The taped picture, and a backup file to export and import.
 
 Then the owner uses it for a week.
@@ -82,6 +82,7 @@ What Phase 1 did:
   5. Smooth edges instead of small steps, which the owner asked for after seeing a saved picture. Done, passed in version 26 ("Smooth edges" in `docs/ENGINE.md`), with the whole page wet at 60 frames a second.
 
 - Done: project setup, publishing, `/check`, and the first run on the Duo. Results are in `docs/BRIEF.md` under "Measured on the Duo".
+- Anything new that lies over a canvas goes inside `.paint` or `.lab`, or is `fixed` itself. Otherwise Safari may cut it off after unfolding (`docs/BRIEF.md`, version 33).
 - Left to solve in Phase 2: after returning from another app, the open page sometimes loses 82 units at the top until the app is restarted. Folding, or turning the phone in the other app, did not set it off. See `docs/BRIEF.md`.
 
 Decisions:

@@ -125,6 +125,35 @@ describe('the painting screen', () => {
     await page.close();
   });
 
+  // On the Duo, Safari once took the page for 82 lower than the screen after unfolding, and cut off
+  // the tools there (version 33). Only the owner can see whether that is over. Here both heights are
+  // always the same, so the test makes them differ, and looks for what keeps Safari from cutting.
+  it('keeps the page as high as the screen, with nothing to cut off the tools, also in the lab', async () => {
+    const { page, errors, address } = await start(closed);
+    const pageHeight = (height: number) =>
+      page.waitForFunction((high) => document.documentElement.scrollHeight === high, height, { timeout: 10_000 });
+    const notes = () => page.evaluate(() => localStorage.getItem('field-book.lab-log'));
+    for (const [screen, url] of [['.paint', address], ['.lab', new URL('lab/index.html', address).href]] as const) {
+      await page.goto(url);
+      await paperReady(page);
+      expect(await page.locator(screen).evaluate((each) => getComputedStyle(each).transform)).not.toBe('none');
+      for (const size of [open, short, upright, closed, short]) {
+        await page.setViewportSize(size);
+        await pageHeight(size.height);
+      }
+      await page.evaluate(() => localStorage.removeItem('field-book.lab-log'));
+      const higher = await page.addStyleTag({ content: 'body > div[style*=fixed] { bottom: -82px !important; }' });
+      await pageHeight(open.height);
+      expect(await notes()).toContain('page 587 high, screen 669');
+      await higher.evaluate((style) => (style as Element).remove());
+      await pageHeight(short.height);
+      expect(await notes()).toContain('page and screen both 587 high again');
+      await page.setViewportSize(closed);
+    }
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
   it('keeps every button large enough, apart, and off the fold, the clock strip and the bar', async () => {
     const { page } = await start(closed);
     const found: string[] = [];
