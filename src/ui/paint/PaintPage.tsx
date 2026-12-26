@@ -17,7 +17,7 @@ import './paint.css';
 
 /** Milliseconds a message stays, unless it is waiting for something. */
 const messageTime = 4000;
-/** The longest that leaving waits for the picture for the month, in milliseconds. */
+/** The longest that leaving waits for the pictures for the month and Home, in milliseconds. */
 const pictureTime = 2000;
 /** Narrower than this is the closed phone. The same number is in paint.css. */
 const openWidth = 560;
@@ -75,12 +75,13 @@ export function PaintPage({ start, back, onBack, onFinished }: PaintPageProps) {
 
   const leave = async (go: () => void) => {
     setLeaving(true);
-    // The month shows the page as it is now. Without a picture it still shows the one before.
+    const start = performance.now();
+    // The month and Home show the page as it is now. Without a picture they show the one before.
     const tooLong = new Promise((resolve) => setTimeout(resolve, pictureTime));
-    await Promise.race([keepPicture(), tooLong]).catch((error: unknown) => log.add(`no picture for the month: ${String(error)}`));
+    await Promise.race([keepPicture(true), tooLong]).catch((error: unknown) => log.add(`no picture for the month: ${String(error)}`));
     // The lab's report has the diary in it, so what was measured here goes there.
     const { painting, moving, copying, saving, undoing } = report.current();
-    log.add(`painting screen left; painting ${speed(painting)}; moving ${speed(moving)}; copying ${speed(copying)}`);
+    log.add(`painting screen left after ${Math.round(performance.now() - start)} ms; painting ${speed(painting)}; moving ${speed(moving)}; copying ${speed(copying)}`);
     for (const line of saving) log.add(`  saving: ${line}`);
     log.add(`  undo: ${undoing}`);
     go();

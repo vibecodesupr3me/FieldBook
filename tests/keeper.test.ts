@@ -546,7 +546,17 @@ describe('many pages', () => {
     await keeper.end();
     await named;
     keeper.did(beginWith(401, 'coral'));
-    await keeper.keepPicture({ file: new Blob(['small'], { type: 'image/jpeg' }), width: 5, height: 5, step: 1 });
+    const picture = (what: string) => ({ file: new Blob([what], { type: 'image/jpeg' }), width: 5, height: 5, step: 1 });
+    const shown = async () => {
+      const both = await Promise.all([false, true].map((large) => readPicture(files, keeper.started.toString(36), large)));
+      return Promise.all(both.map((each) => each!.text()));
+    };
+    await keeper.keepPicture(picture('before'));
+    await keeper.keepLarge(picture('large before'));
+    expect(await shown()).toEqual(['before', 'large before']);
+    // Home never shows an older painting than the month.
+    await keeper.keepPicture(picture('small'));
+    expect(await shown()).toEqual(['small', 'small']);
     await keeper.close();
     const [found] = await listPages(files);
     expect(found).toEqual({

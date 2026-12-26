@@ -8,10 +8,13 @@ import { useEffect, useRef, useState } from 'react';
 import { paints } from '../../engine';
 import { platform } from '../../platform';
 import { Icon } from '../Icon';
-import { allStored, throwAway } from '../keeper';
+import { throwAway } from '../keeper';
 import { log } from '../log';
-import { listPages, monthOf, onDesk, putOnDesk, readPicture, type PageCard } from '../pages';
+import { inWords, monthOf, notOpened, putOnDesk, type PageCard } from '../pages';
 import { swatch } from '../swatches';
+import { DayCard } from './DayCard';
+import { PagePicture } from './PagePicture';
+import { usePages } from './usePages';
 import './month.css';
 
 interface MonthPageProps {
@@ -37,7 +40,7 @@ function byDay(pages: PageCard[]): [day: number, pages: PageCard[]][] {
   return [...days].sort(([a], [b]) => a - b);
 }
 
-const inWords = (count: number) => (count === 1 ? '1 page' : `${count} pages`);
+const counted = (count: number) => (count === 1 ? '1 page' : `${count} pages`);
 
 /** The paints with the most strokes. */
 function usedMost(pages: PageCard[]) {
@@ -49,64 +52,17 @@ function usedMost(pages: PageCard[]) {
     .slice(0, mostColors);
 }
 
-function PagePicture({ id }: { id: string }) {
-  const [address, setAddress] = useState('');
-  useEffect(() => {
-    let left = false;
-    let made = '';
-    readPicture(files, id).then(
-      (picture) => {
-        if (left || !picture) return;
-        made = URL.createObjectURL(picture);
-        setAddress(made);
-      },
-      () => {}, // then it stays bare paper
-    );
-    return () => {
-      left = true;
-      URL.revokeObjectURL(made);
-    };
-  }, [id]);
-  return <span className="month-picture">{address && <img src={address} alt="" draggable={false} />}</span>;
-}
-
 export function MonthPage({ month, onMonth, onBack, onPaint }: MonthPageProps) {
-  /** Null until they are read. */
-  const [pages, setPages] = useState<PageCard[] | null>(null);
-  const [desk, setDesk] = useState<string | null>(null);
+  const { pages, desk, unread } = usePages('month');
   const [day, setDay] = useState<number | null>(null); // all pages of this day are shown
   /** The pages that are ticked to be thrown away. Null while the person is not choosing. */
   const [ticked, setTicked] = useState<readonly string[] | null>(null);
   /** Hidden, and gone for good once the person leaves. */
   const [away, setAway] = useState<readonly string[]>([]);
   const [leaving, setLeaving] = useState(false);
-  const [problem, setProblem] = useState('');
+  const [unopened, setUnopened] = useState('');
+  const problem = unopened || unread;
   const deskRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    let left = false;
-    const read = async () => {
-      const start = performance.now();
-      try {
-        await allStored(files);
-        const [all, last, used] = await Promise.all([listPages(files), onDesk(files), files.used()]);
-        if (left) return;
-        log.add(`month: ${all.length} pages in ${Math.round(performance.now() - start)} ms, ${used === null ? 'unknown' : Math.round(used / 1e6)} MB stored`);
-        setPages(all);
-        setDesk(last);
-      } catch (error) {
-        log.add(`month: ${String(error)}`);
-        if (!left) setProblem('The phone could not read your pages. Nothing was deleted. Close Field Book fully and open it again.');
-      }
-    };
-    void read();
-    // It can come back as it was, after pages were painted in the lab.
-    const stop = platform.onLeave(() => {}, () => void read());
-    return () => {
-      left = true;
-      stop();
-    };
-  }, []);
 
   // The page that was painted last is in sight.
   useEffect(() => void deskRef.current?.scrollIntoView({ block: 'nearest' }), [pages, desk, month]);
@@ -116,7 +72,7 @@ export function MonthPage({ month, onMonth, onBack, onPaint }: MonthPageProps) {
       setLeaving(true); // from now on, "Bring back" would come too late
       try {
         await throwAway(files, away);
-        log.add(`${inWords(away.length)} thrown away`);
+        log.add(`${counted(away.length)} thrown away`);
       } catch (error) {
         log.add(`nothing thrown away: ${String(error)}`); // then they are all in the month again
       }
@@ -130,7 +86,7 @@ export function MonthPage({ month, onMonth, onBack, onPaint }: MonthPageProps) {
       await putOnDesk(files, id);
     } catch (error) {
       log.add(`page not opened: ${String(error)}`);
-      setProblem('The phone could not open this page. It may be full. Nothing was deleted.');
+      setUnopened(notOpened);
       setLeaving(false);
       return;
     }
@@ -198,11 +154,11 @@ export function MonthPage({ month, onMonth, onBack, onPaint }: MonthPageProps) {
               key={newest!.id}
               ref={[newest!, ...others].some(({ id }) => id === desk) ? deskRef : null}
               className="month-page"
-              aria-label={`${number} ${name}, ${others.length > 0 ? `${others.length + 1} pages` : newest!.name || 'no name'}`}
+              aria-label={inWords(`${number} ${name}`, [newest!, ...others])}
               aria-pressed={ticked ? ticked.includes(newest!.id) : undefined}
               onClick={() => (ticked ? tick(newest!.id) : others.length > 0 ? setDay(number) : open(newest!.id))}
             >
-              <PagePicture id={newest!.id} />
+              <PagePicture page={newest!} />
               {ticked && <span className="month-tick">{ticked.includes(newest!.id) && <Icon name="tick" size={17} />}</span>}
               {others.length > 0 && <span className="month-count">{others.length + 1}</span>}
               <span className="month-name">
@@ -233,7 +189,7 @@ export function MonthPage({ month, onMonth, onBack, onPaint }: MonthPageProps) {
                 setTicked(null);
               }}
             >
-              Throw away{ticked.length > 0 && ` ${inWords(ticked.length)}`}
+              Throw away{ticked.length > 0 && ` ${counted(ticked.length)}`}
             </button>
           ) : (
             <>
@@ -251,32 +207,20 @@ export function MonthPage({ month, onMonth, onBack, onPaint }: MonthPageProps) {
       </main>
       {away.length > 0 && !ticked && (
         <aside className="month-away" inert={ofDay !== undefined || leaving}>
-          <p role="status">{inWords(away.length)} thrown away</p>
+          <p role="status">{counted(away.length)} thrown away</p>
           <button onClick={() => setAway([])}>Bring back</button>
         </aside>
       )}
       {ofDay && (
-        <main className="day" inert={leaving} onClick={({ target, currentTarget }) => target === currentTarget && setDay(null)}>
-          <section>
-            <header>
-              <button className="month-back" aria-label="Back to the month" onClick={() => setDay(null)}>
-                <Icon name="back" />
-              </button>
-              <h1 className="hand">
-                {day} {name}
-              </h1>
-            </header>
-            <div className="day-pages">
-              {ofDay.map((page) => (
-                <button key={page.id} className="month-page" aria-label={page.name || 'no name'} onClick={() => open(page.id)}>
-                  <PagePicture id={page.id} />
-                  <span className="month-name">{page.name}</span>
-                </button>
-              ))}
-            </div>
-            {problem && <p role="alert">{problem}</p>}
-          </section>
-        </main>
+        <DayCard
+          day={`${day} ${name}`}
+          pages={ofDay}
+          back="Back to the month"
+          problem={problem}
+          inert={leaving}
+          onClose={() => setDay(null)}
+          onOpen={open}
+        />
       )}
     </>
   );

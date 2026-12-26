@@ -152,7 +152,7 @@ export async function brokenRules(page: Page, size: typeof closed, list = 'no li
     }
   }
   return {
-    buttons: boxes.filter(({ tapped }) => tapped).length,
+    buttons: boxes.filter(({ tapped }) => tapped).map(({ name }) => name),
     found: found.map((what) => `${size.width} x ${size.height}: ${what}`),
   };
 }

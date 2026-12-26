@@ -339,6 +339,9 @@ export function LabPage() {
                 <a className="pill" href={import.meta.env.BASE_URL}>
                   Home
                 </a>
+                <a className="pill" href={`${import.meta.env.BASE_URL}check/`}>
+                  Device check
+                </a>
               </div>
             </div>
           )}

@@ -38,6 +38,9 @@ Not drawn yet: where the taped picture and the backup file go. Show those before
 ## Built differently from the pictures
 
 - With nine paints, a swap sign takes the place of the +. Without it, the box could not be opened any more to swap one.
+- 01 on the open phone held upright has no picture: the title, the week with "All pages" at its end, "Just paint" and the small line above the fold, the last painting below it.
+- 01 shows all of the last painting, in the middle of its paper. The pictures fill the whole place with it, but on the open phone that cut real paintings off on both sides.
+- 01 marks today, also when nothing was painted yet. A day with several pages opens the card from 15. Days without a page cannot be tapped.
 - 08 on the open phone held upright has no picture: your paints above the fold, the box below it.
 - 15 on the open phone held upright (`15-month-upright`): the first try (version 30) had the title, the colors and New page above the fold, and the owner found that too much. From version 31 it is laid out as on the closed phone: the title, the pages right below it, and the colors after the last page. New page is beside the title. The space between two rows always lies on the fold: the first row is placed for that, and scrolling comes to rest only in steps of one row.
 - Finish on the open phone held upright has no picture: the same card, 420 wide, in the middle at the top, above the fold. The card with the pages of one day lies below the fold there.

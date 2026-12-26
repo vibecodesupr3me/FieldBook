@@ -1,0 +1,237 @@
+/* The closed phone. The painting takes what the rest leaves. Sizes are from design/phase-2. */
+.home {
+  --left: max(20px, env(safe-area-inset-left));
+  --right: max(20px, env(safe-area-inset-right));
+  --top: calc(20px + env(safe-area-inset-top));
+  --bottom: max(20px, env(safe-area-inset-bottom));
+  position: fixed;
+  inset: 0;
+  padding: var(--top) var(--right) var(--bottom) var(--left);
+  display: grid;
+  grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  gap: 16px;
+  background: var(--background);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.home button {
+  border: 0;
+  padding: 0;
+  font: inherit;
+  touch-action: manipulation;
+}
+
+.home button:not(.main) {
+  color: inherit;
+  background: none;
+}
+
+.home h1 {
+  justify-self: start;
+  height: 48px;
+  font-size: 44px;
+  line-height: 48px;
+}
+
+.home-week {
+  display: grid;
+  grid-template-columns: repeat(7, 46px);
+  justify-content: space-between;
+  font-size: 14px;
+}
+
+.home-week > * {
+  display: grid;
+  grid-template-rows: 20px auto;
+  gap: 6px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.home-week > * > :last-child {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 10px;
+}
+
+.home-empty {
+  border: 1.5px dashed #a9aab4;
+}
+
+/* Today. */
+.home-day[aria-current] > :last-child {
+  border: 0;
+  background: #fff;
+  box-shadow: 0 0 0 3px var(--action);
+}
+
+/* Beside the title. When the phone is open, it comes after the last day. */
+.home .home-all {
+  position: absolute;
+  top: var(--top);
+  right: var(--right);
+  width: 48px;
+  height: 48px;
+  display: block;
+}
+
+.home-all > span:first-child {
+  display: none;
+}
+
+.home-all > .home-book {
+  height: 100%;
+  border-radius: 24px;
+  display: grid;
+  place-items: center;
+  background: #fff;
+}
+
+.home img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain; /* All of the painting. The rest of the paper has the same color. */
+}
+
+.home-last {
+  min-height: 0;
+  border-radius: 24px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  background: var(--paper);
+}
+
+.home-last > button {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.home-last .month-picture {
+  height: 100%;
+  aspect-ratio: auto;
+}
+
+.home-last > button > :last-child {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  height: 52px;
+  padding: 0 18px;
+  border-radius: 26px;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  background: #fff;
+  box-shadow: 0 2px 12px #2a223033; /* so it shows on bare paper too */
+}
+
+.home-last p {
+  padding: 18px;
+  font-size: 17px;
+}
+
+.home footer {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.home footer button {
+  grid-column: 1 / -1;
+  height: 64px;
+  border-radius: 32px;
+  font-size: 17px;
+}
+
+.home a {
+  justify-self: start;
+  padding-right: 20px;
+  line-height: 44px;
+  color: inherit;
+  text-underline-offset: 3px;
+}
+
+/* The open phone, held either way: the days are larger, and "All pages" is one of them. */
+@media (min-width: 560px) {
+  .home {
+    --left: max(24px, env(safe-area-inset-left));
+    --right: max(24px, env(safe-area-inset-right));
+  }
+
+  .home h1 {
+    font-size: 50px;
+  }
+
+  .home-week {
+    align-self: center;
+  }
+
+  .home .home-all {
+    position: static;
+    width: auto;
+    height: auto;
+    display: grid;
+  }
+
+  .home-all > span:first-child {
+    display: block;
+  }
+
+  .home-week > * > :last-child {
+    height: auto;
+    border-radius: 16px;
+  }
+
+  .home-book svg {
+    width: 34px;
+    height: 34px;
+  }
+}
+
+/* The fold is in the middle, between the two columns. */
+@media (min-width: 560px) and (orientation: landscape) {
+  .home {
+    grid-template: auto minmax(0, 1fr) auto / calc(50vw - 24px - var(--left)) minmax(0, 1fr);
+    column-gap: 48px;
+    background: linear-gradient(to right, var(--background) 50%, #c9cdd1 50% calc(50% + 1px), var(--paper) 0);
+  }
+
+  .home-week {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px 14px;
+  }
+
+  .home-last {
+    grid-area: 1 / 2 / -1 / 3;
+  }
+}
+
+/* The fold is 475.5 from the bottom. The painting begins 14 below it. */
+@media (min-width: 560px) and (orientation: portrait) {
+  .home {
+    grid-template-rows: auto minmax(0, 1fr) auto calc(461.5px - var(--bottom));
+    row-gap: 0;
+  }
+
+  .home-week {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .home footer {
+    grid-row: 3;
+    margin-bottom: 24px;
+  }
+
+  .home-last {
+    grid-row: 4;
+  }
+}

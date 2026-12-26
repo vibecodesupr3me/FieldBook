@@ -64,11 +64,11 @@ describe('the painting screen', () => {
     await button(page, 'Home').click();
     await page.locator('h1').waitFor(); // once the picture for the month is made
     expect(await page.locator('body').innerText()).toMatch(/Version \d+/);
-    await page.getByRole('link', { name: 'Open the paint lab' }).click();
+    await page.getByRole('link', { name: 'Paint lab' }).click();
     await until(page, 'Your painting is back.');
     await painted(page, 'coral');
     const diary = await page.evaluate(() => localStorage.getItem('field-book.lab-log'));
-    expect(diary).toMatch(/painting screen left; painting \d+ frames/);
+    expect(diary).toMatch(/painting screen left after \d+ ms; painting \d+ frames/);
     await page.goto(address);
     expect(await page.locator('h1').innerText()).toBe('Field Book'); // Home was the last screen
     await button(page, 'Keep painting').click();
@@ -131,9 +131,14 @@ describe('the painting screen', () => {
     const look = async (count: (size: typeof closed) => number) => {
       for (const size of screens) {
         await setScreen(page, size);
-        const { buttons, found: more } = await brokenRules(page, size);
-        expect(buttons, `${size.width} x ${size.height}`).toBe(count(size));
-        found.push(...more);
+        // The right buttons come by themselves. How fast depends on the computer: GitHub's was once
+        // without "Wet map" after 300 ms.
+        const buttons = async () => {
+          const { buttons: names } = await brokenRules(page, size);
+          return names.length === count(size) ? 'all' : `${names.length}: ${names.join(', ')}`;
+        };
+        await expect.poll(buttons, { message: `${size.width} x ${size.height}`, timeout: 10_000 }).toBe('all');
+        found.push(...(await brokenRules(page, size)).found);
       }
     };
     const wide = (size: typeof closed) => (size.width > 560 ? 1 : 0); // Wet map

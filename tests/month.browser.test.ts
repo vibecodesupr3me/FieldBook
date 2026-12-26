@@ -1,9 +1,11 @@
 // Finishing a page and the month, as the owner uses them. Above all: no page is ever lost.
-import type { Page } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  brokenRules, button, closed, open, paint, painted, paperReady, screens, setScreen, startBrowser,
-  stroke, undoable, until, upright,
+  back, fill, fillPhone, finish, inPicture, leave, listed, makeRoom, month, newPage, onDesk, openBook, paintIn, setDate,
+  stored,
+} from './book';
+import {
+  brokenRules, button, closed, open, painted, paperReady, screens, setScreen, startBrowser, stroke, until, upright,
 } from './browser';
 
 let browser: Awaited<ReturnType<typeof startBrowser>>;
@@ -14,151 +16,7 @@ beforeAll(async () => {
 
 afterAll(() => browser?.close());
 
-declare global {
-  interface Window {
-    setDate(date: string): void;
-  }
-}
-
-/** Lets the tests choose the day. The time goes on from there, also when the page is opened anew. */
-function calendar(first: string) {
-  const Real = Date;
-  const key = 'test-shift';
-  const shift = () => {
-    try {
-      return Number(localStorage.getItem(key));
-    } catch {
-      return 0; // about:blank has no storage
-    }
-  };
-  window.setDate = (date) => localStorage.setItem(key, String(new Real(date).getTime() - Real.now()));
-  if (location.protocol.startsWith('http') && localStorage.getItem(key) === null) window.setDate(first);
-  window.Date = class extends Real {
-    constructor(...given: []) {
-      if (given.length > 0) super(...given);
-      else super(Real.now() + shift());
-    }
-    static override now() {
-      return Real.now() + shift();
-    }
-  } as DateConstructor;
-}
-
-/** An empty book, on the morning of December 19. */
-async function start(size = closed) {
-  const page = await browser.open('engineModule', 'engine/index.ts');
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(String(error)));
-  await page.addInitScript(calendar, '2026-12-19T10:00');
-  await page.reload();
-  await setScreen(page, size);
-  await button(page, 'Just paint').waitFor();
-  return { page, errors, address: page.url() };
-}
-
-const setDate = (page: Page, date: string) => page.evaluate((to) => window.setDate(to), date);
-
-async function newPage(page: Page, name: 'Just paint' | 'New page') {
-  await button(page, name).click();
-  await paperReady(page);
-}
-
-/** One stroke, which is stored right after it. */
-async function paintIn(page: Page, color: 'Teal' | 'Coral', y = 200) {
-  await button(page, color).click();
-  await stroke(page, y);
-  await undoable(page);
-}
-
-const month = (page: Page) => page.locator('.month').waitFor();
-
-/** Leaves the painting screen with the arrow. */
-async function leave(page: Page, to: 'Home' | 'All pages') {
-  await button(page, to).click();
-  await page.locator('.paint').waitFor({ state: 'detached' });
-}
-
-/** Types without tapping the field, as the owner can. */
-async function finish(page: Page, name: string) {
-  await button(page, 'Finish').click();
-  await page.keyboard.type(name);
-  await button(page, 'Save the page').click();
-  await month(page);
-}
-
-/** The days of the month that is shown, once they are read. */
-async function listed(page: Page, count: number) {
-  const days = page.locator('.month-pages button');
-  await days.nth(Math.max(0, count - 1)).waitFor({ state: count > 0 ? 'attached' : 'detached' });
-  return days.evaluateAll((all) => all.map((each) => each.getAttribute('aria-label')));
-}
-
-/** Waits for the small picture, and counts the units in it that have this color. */
-async function inPicture(page: Page, place: string, color: 'teal' | 'coral') {
-  await page.locator(`${place} img`).first().waitFor();
-  await page.waitForFunction((where) => document.querySelector<HTMLImageElement>(where)!.complete, `${place} img`);
-  return (await paint(page, `${place} img`))[color];
-}
-
-const back = (page: Page) => until(page, 'Your painting is back.');
-
-/** Every page in the phone's storage, with a number that changes when anything of it does. */
-const stored = (page: Page) =>
-  page.evaluate(`(async () => {
-    const { platform: { files } } = await import('/FieldBook/src/platform/index.ts');
-    let sum = 0;
-    const add = (value) => {
-      if (value instanceof ArrayBuffer) value = new Uint8Array(value);
-      if (ArrayBuffer.isView(value)) {
-        for (const byte of new Uint8Array(value.buffer, value.byteOffset, value.byteLength)) sum = Math.imul(sum ^ byte, 16777619);
-      } else if (value && typeof value === 'object') for (const each of Object.entries(value)) each.forEach(add);
-      else for (const letter of String(value)) sum = Math.imul(sum ^ letter.charCodeAt(0), 16777619);
-    };
-    const pages = {};
-    for (const name of await files.names('')) {
-      const [kind, id] = name.split('/');
-      if (kind !== 'page' && kind !== 'painting' || id === 'latest') continue;
-      sum = 2166136261;
-      add(await files.read(name));
-      (pages[id] ??= {})[name] = sum;
-    }
-    return pages;
-  })()`) as Promise<Record<string, Record<string, number>>>;
-
-const onDesk = (page: Page) =>
-  page.evaluate(`import('/FieldBook/src/platform/index.ts').then(({ platform: { files } }) => files.read('painting/latest')).then(({ id }) => id)`) as Promise<string>;
-
-/** Pages with a name and a picture, but without a painting. Enough to look at the month. */
-const fill = (page: Page, dates: string[], paints: Record<string, number> = { teal: 9, coral: 5, indigo: 4, umber: 2, rose: 1 }) =>
-  page.evaluate(
-    `(async () => {
-      const { platform: { files } } = await import('/FieldBook/src/platform/index.ts');
-      const canvas = new OffscreenCanvas(8, 8);
-      const context = canvas.getContext('2d');
-      context.fillStyle = '#279da9';
-      context.fillRect(2, 2, 4, 4);
-      const bytes = await (await canvas.convertToBlob()).arrayBuffer();
-      const changes = new Map();
-      ${JSON.stringify(dates)}.forEach((date, i) => {
-        const id = (new Date(date).getTime() + i).toString(36);
-        changes.set('page/' + id + '/about', { name: i % 4 === 3 ? '' : 'A walk along the river', used: ${JSON.stringify(paints)} });
-        changes.set('page/' + id + '/picture', { type: 'image/png', bytes, width: 8, height: 8 });
-        changes.set('painting/latest', { id });
-      });
-      await files.write(changes);
-    })()`,
-  );
-
-/** The phone says it is full, until `makeRoom`. */
-const fillPhone = (page: Page) =>
-  page.evaluate(() => {
-    const { put } = IDBObjectStore.prototype;
-    IDBObjectStore.prototype.put = () => {
-      throw new DOMException('full', 'QuotaExceededError');
-    };
-    Object.assign(window, { makeRoom: () => (IDBObjectStore.prototype.put = put) });
-  });
-const makeRoom = (page: Page) => page.evaluate('makeRoom()');
+const start = (size = closed) => openBook(browser, size);
 
 describe('finishing a page, and the month', () => {
   it('finds a finished page in the month, with its name, and goes on painting it', async () => {
@@ -401,13 +259,13 @@ describe('finishing a page, and the month', () => {
     await button(page, 'All pages').click();
     expect(await listed(page, 5)).toEqual(all);
 
-    // Now for good. Sunset lay on the desk, so there is nothing to go on with.
+    // Now for good. Sunset lay on the desk, so Home shows the newest that is left.
     await choose('19 December, Sunset', river(3));
     await button(page, 'Throw away 2 pages').click();
     await button(page, 'Home').click();
-    await button(page, 'All pages').waitFor();
-    await page.waitForTimeout(300);
-    expect(await button(page, 'Keep painting').count()).toBe(0);
+    const large = await inPicture(page, '.home-last', 'teal');
+    expect(large).toBeGreaterThan(300);
+    expect(await inPicture(page, '.home-last', 'coral')).toBe(0);
     const third = Object.keys(before).find((id) => new Date(parseInt(id, 36)).getDate() === 3)!;
     const { [sunset]: _, [third]: __, ...rest } = before;
     expect(Object.keys(rest)).toHaveLength(4);
@@ -570,7 +428,7 @@ describe('finishing a page, and the month', () => {
       for (const size of screens) {
         await setScreen(page, size);
         const { buttons, found: more } = await brokenRules(page, size, list);
-        expect(buttons, `${size.width} x ${size.height}`).toBe(count);
+        expect(buttons, `${size.width} x ${size.height}`).toHaveLength(count);
         found.push(...more);
       }
     };
@@ -595,7 +453,6 @@ describe('finishing a page, and the month', () => {
       }
     };
 
-    await look(4); // Home, two of them are links
     await button(page, 'All pages').click();
     await look(4);
     await fill(page, ['2026-12-02T10:00']);
@@ -643,9 +500,6 @@ describe('finishing a page, and the month', () => {
     await look(3); // back, the name, Save
     await button(page, 'Save the page').click();
     await month(page);
-    await button(page, 'Home').click();
-    await button(page, 'Keep painting').waitFor();
-    await look(5);
     expect(found).toEqual([]);
     expect(errors).toEqual([]);
     await page.close();

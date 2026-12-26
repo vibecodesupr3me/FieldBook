@@ -2,7 +2,7 @@
 import type { Tool, WatercolorEngine } from '../engine';
 
 /** Raise this with every change that goes to the phone, so reports can be told apart. */
-export const version = 'Version 32';
+export const version = 'Version 33';
 
 export interface Settings {
   size: number;
