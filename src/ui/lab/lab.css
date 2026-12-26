@@ -7,6 +7,7 @@
   position: fixed;
   inset: 0;
   overflow: hidden;
+  transform: translate(0); /* moves nothing: see paint.css */
   background: var(--paper);
   touch-action: pan-y; /* never lets Safari zoom the whole lab */
   user-select: none;

@@ -46,6 +46,8 @@ export interface Platform {
   fold(): FoldInfo;
   /** Calls back when the size, rotation or fold changes. Returns a stop function. */
   onScreenChange(callback: () => void): () => void;
+  /** Keeps the page as high as the screen. Says so when they were not the same. Call it once. */
+  keepPageTall(note: (what: string) => void): void;
   /** Whether the app is in front, so it may use the graphics. */
   isInFront(): boolean;
   /** Tells when the app goes to the background and comes back. Returns a stop function. */

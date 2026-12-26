@@ -1,6 +1,7 @@
 import type { FoldInfo, Platform, ScreenInfo } from '../types';
 import { files } from './files';
 import { probeGraphics } from './graphics';
+import { keepPageTall } from './tallPage';
 
 // Not in the standard type definitions yet.
 type FoldNavigator = Navigator & { devicePosture?: EventTarget & { type: string } };
@@ -65,6 +66,8 @@ export const webPlatform: Platform = {
       for (const [target, event] of targets) target?.removeEventListener(event, callback);
     };
   },
+
+  keepPageTall,
 
   isInFront: () => !document.hidden,
 
